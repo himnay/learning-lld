@@ -12,7 +12,7 @@
 
     <artifactId>ride-sharing-system</artifactId>
     <name>Ride-Sharing System</name>
-    <description>Uber-style matching with a geohash index, sequential driver offers, surge pricing and a ride state machine.</description>
+    <description>Ride hailing with a geohash driver index, one-at-a-time driver offers, surge pricing per zone, upfront quotes, card holds and ride and driver state machines.</description>
 
     <properties>
         <exec.mainClass>com.lld.ridesharing.RideSharingDemo</exec.mainClass>
