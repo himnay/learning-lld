@@ -13,6 +13,7 @@ import com.lld.notification.support.MutableClock;
 import com.lld.notification.template.Template;
 import com.lld.notification.template.TemplateEngine;
 import com.lld.notification.user.QuietHours;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -38,6 +39,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Token bucket refills continuously and never above capacity")
     void tokenBucketRefillsContinuouslyAndNeverAboveCapacity() {
         TokenBucket bucket = new TokenBucket(2, Duration.ofHours(1), T0);
 
@@ -54,6 +56,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Circuit breaker opens, then allows one trial, then closes")
     void circuitBreakerOpensThenAllowsOneTrialThenCloses() {
         MutableClock clock = new MutableClock(T0);
         CircuitBreaker breaker = new CircuitBreaker(3, Duration.ofSeconds(30), clock);
@@ -85,6 +88,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Backoff doubles up to the cap and jitter stays within it")
     void backoffDoublesUpToTheCapAndJitterStaysWithinIt() {
         ExponentialBackoff plain = ExponentialBackoff.withoutJitter(Duration.ofSeconds(1), Duration.ofSeconds(10));
         assertThat(IntStream.rangeClosed(1, 6).mapToObj(plain::delayFor)).containsExactly(
@@ -101,6 +105,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Queue releases scheduled items only when due")
     void queueReleasesScheduledItemsOnlyWhenDue() {
         DeliveryQueue queue = new DeliveryQueue();
         Delivery later = delivery(1, Priority.CRITICAL, T0.plusSeconds(60));
@@ -114,6 +119,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Weighted round robin shares slots 8:4:2:1")
     void weightedRoundRobinSharesSlotsEightFourTwoOne() {
         DeliveryQueue queue = new DeliveryQueue();
         long seq = 0;
@@ -132,6 +138,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Templates fall back by locale, escape email bodies and require every variable")
     void templatesFallBackByLocaleEscapeEmailAndRequireEveryVariable() {
         TemplateEngine engine = new TemplateEngine();
         engine.register(new Template("welcome", Channel.EMAIL, Locale.ENGLISH, "Welcome {{name}}", "<p>Hello {{ name }}</p>"));
@@ -152,6 +159,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Quiet hours span midnight in the user's time zone")
     void quietHoursSpanMidnightInTheUsersZone() {
         QuietHours night = new QuietHours(LocalTime.of(22, 0), LocalTime.of(7, 0));
         assertThat(night.contains(LocalTime.of(23, 30))).isTrue();
@@ -167,6 +175,7 @@ class ComponentsTest {
     }
 
     @Test
+    @DisplayName("Fencing token ignores a stale worker's late result")
     void fencingTokenIgnoresAStaleWorkersLateResult() {
         Delivery delivery = delivery(1, Priority.NORMAL, T0);
         int stale = delivery.claim(T0);

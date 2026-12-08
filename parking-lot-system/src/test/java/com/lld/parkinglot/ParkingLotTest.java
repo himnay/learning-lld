@@ -17,6 +17,7 @@ import com.lld.parkinglot.service.ParkingLot;
 import com.lld.parkinglot.strategy.allocation.LeastOccupiedFloorStrategy;
 import com.lld.parkinglot.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -50,6 +51,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Motorcycle takes smallest fitting spot first")
     void motorcycleTakesSmallestFittingSpotFirst() {
         ParkingLot lot = lotWith(Map.of(SpotType.MOTORCYCLE, 1, SpotType.COMPACT, 1, SpotType.LARGE, 1)).build();
 
@@ -61,6 +63,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Truck is rejected when no large spot is free")
     void truckIsRejectedWhenNoLargeSpotIsFree() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 3, SpotType.LARGE, 1)).build();
         lot.park(new Vehicle("T-1", VehicleType.TRUCK));
@@ -70,6 +73,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Same vehicle cannot enter twice")
     void sameVehicleCannotEnterTwice() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 2)).build();
         lot.park(new Vehicle("KA-01", VehicleType.CAR));
@@ -80,6 +84,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Checkout charges per started hour and is idempotent")
     void checkoutChargesPerStartedHourAndIsIdempotent() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 1)).build();
         Ticket ticket = lot.park(new Vehicle("KA-01", VehicleType.CAR));
@@ -97,6 +102,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Declined payment keeps ticket active so driver can retry")
     void declinedPaymentKeepsTicketActiveSoDriverCanRetry() {
         GatewayPaymentProcessor declining = new GatewayPaymentProcessor(PaymentMode.CARD, amount -> false);
         ParkingLot lot = ParkingLot.builder("test").clock(clock).paymentProcessor(declining)
@@ -114,6 +120,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Lost ticket pays at least the flat penalty")
     void lostTicketPaysAtLeastTheFlatPenalty() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 1)).build();
         lot.park(new Vehicle("KA-01", VehicleType.CAR));
@@ -126,6 +133,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Display board follows park and exit events")
     void displayBoardFollowsParkAndExitEvents() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 2)).build();
         DisplayBoard board = new DisplayBoard(lot.floors());
@@ -139,6 +147,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Least occupied floor strategy spreads load across floors")
     void leastOccupiedFloorStrategySpreadsLoadAcrossFloors() {
         ParkingLot lot = ParkingLot.builder("test").clock(clock)
                 .allocationStrategy(new LeastOccupiedFloorStrategy())
@@ -153,6 +162,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Tariff change only affects cars that enter after it")
     void tariffChangeOnlyAffectsCarsThatEnterAfterIt() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 2)).build();
         Ticket early = lot.park(new Vehicle("EARLY", VehicleType.CAR));
@@ -165,6 +175,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Out of service spot is skipped until repaired")
     void outOfServiceSpotIsSkippedUntilRepaired() {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 2)).build();
         DisplayBoard board = new DisplayBoard(lot.floors());
@@ -186,6 +197,7 @@ class ParkingLotTest {
     }
 
     @Test
+    @DisplayName("Concurrent entries never share a spot")
     void concurrentEntriesNeverShareASpot() throws Exception {
         ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 25, SpotType.LARGE, 25)).build();
         int attempts = 200;

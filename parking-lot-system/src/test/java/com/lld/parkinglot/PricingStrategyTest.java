@@ -4,6 +4,7 @@ import com.lld.parkinglot.model.VehicleType;
 import com.lld.parkinglot.strategy.pricing.HourlyPricingStrategy;
 import com.lld.parkinglot.strategy.pricing.PricingStrategy;
 import com.lld.parkinglot.strategy.pricing.SurgePricingDecorator;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -18,12 +19,14 @@ class PricingStrategyTest {
     private final HourlyPricingStrategy hourly = HourlyPricingStrategy.standard();
 
     @Test
+    @DisplayName("Stays within grace period are free")
     void staysWithinGracePeriodAreFree() {
         assertThat(hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.plus(Duration.ofMinutes(10))))
                 .isEqualByComparingTo("0.00");
     }
 
     @Test
+    @DisplayName("Charges every started hour")
     void chargesEveryStartedHour() {
         assertThat(hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.plus(Duration.ofMinutes(61))))
                 .isEqualByComparingTo("40.00");
@@ -32,6 +35,7 @@ class PricingStrategyTest {
     }
 
     @Test
+    @DisplayName("Applies the daily cap per 24-hour block")
     void appliesDailyCapPerTwentyFourHourBlock() {
         // 26 billable hours = one capped day (10h) + 2h = 12h * 20.00
         assertThat(hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.plus(Duration.ofHours(26))))
@@ -39,6 +43,7 @@ class PricingStrategyTest {
     }
 
     @Test
+    @DisplayName("Surge decorator multiplies base fee")
     void surgeDecoratorMultipliesBaseFee() {
         PricingStrategy busy = new SurgePricingDecorator(hourly, () -> 0.95);
         PricingStrategy quiet = new SurgePricingDecorator(hourly, () -> 0.10);
@@ -50,6 +55,7 @@ class PricingStrategyTest {
     }
 
     @Test
+    @DisplayName("Rejects exit before entry")
     void rejectsExitBeforeEntry() {
         assertThatThrownBy(() -> hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.minusSeconds(1)))
                 .isInstanceOf(IllegalArgumentException.class);

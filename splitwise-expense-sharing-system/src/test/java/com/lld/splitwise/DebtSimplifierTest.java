@@ -4,6 +4,7 @@ import com.lld.splitwise.model.Money;
 import com.lld.splitwise.model.Transaction;
 import com.lld.splitwise.simplify.GreedyDebtSimplifier;
 import com.lld.splitwise.simplify.OptimalDebtSimplifier;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -20,6 +21,7 @@ class DebtSimplifierTest {
     private final OptimalDebtSimplifier optimal = new OptimalDebtSimplifier(16);
 
     @Test
+    @DisplayName("Optimal finds fewer payments than greedy on a known case")
     void optimalFindsFewerPaymentsThanGreedyOnAKnownCase() {
         // {A:+10, E:-10} and {B:+9, C:+8, D:-17} are independent zero-sum groups: 1 + 2 = 3 payments.
         // Greedy pairs the largest creditor with the largest debtor (A with D) and needs 4.
@@ -37,6 +39,7 @@ class DebtSimplifierTest {
     }
 
     @Test
+    @DisplayName("Random balances always settle and optimal is never worse")
     void randomBalancesAlwaysSettleAndOptimalIsNeverWorse() {
         Random random = new Random(42);
         for (int round = 0; round < 300; round++) {
@@ -62,6 +65,7 @@ class DebtSimplifierTest {
     }
 
     @Test
+    @DisplayName("Falls back to greedy above the size limit")
     void fallsBackToGreedyAboveTheSizeLimit() {
         Map<String, Money> balances = Map.of(
                 "A", Money.of("10"), "B", Money.of("9"), "C", Money.of("8"),
@@ -71,6 +75,7 @@ class DebtSimplifierTest {
     }
 
     @Test
+    @DisplayName("Nothing to settle means no payments")
     void nothingToSettleMeansNoPayments() {
         assertThat(optimal.simplify(Map.of("A", Money.ZERO))).isEmpty();
         assertThat(greedy.simplify(Map.of())).isEmpty();

@@ -6,6 +6,7 @@ import com.lld.splitwise.model.SplitInput;
 import com.lld.splitwise.split.InvalidSplitException;
 import com.lld.splitwise.split.SplitStrategyRegistry;
 import com.lld.splitwise.model.SplitType;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -21,12 +22,14 @@ class MoneyAndSplitTest {
     private final SplitStrategyRegistry splits = SplitStrategyRegistry.withDefaults();
 
     @Test
+    @DisplayName("Equal split gives leftover cents to the first participants")
     void equalSplitGivesLeftoverCentsToTheFirstParticipants() {
         assertThat(Money.of("100").allocateEqually(3))
                 .containsExactly(Money.of("33.34"), Money.of("33.33"), Money.of("33.33"));
     }
 
     @Test
+    @DisplayName("Leftover cent depends on user id, not on input order")
     void leftoverCentDependsOnUserIdNotOnInputOrder() {
         List<Split> result = splits.get(SplitType.EQUAL).split(Money.of("0.10"),
                 List.of(SplitInput.of("U3"), SplitInput.of("U1"), SplitInput.of("U2")));
@@ -36,6 +39,7 @@ class MoneyAndSplitTest {
     }
 
     @Test
+    @DisplayName("Allocation always adds up to the total")
     void allocationAlwaysAddsUpToTheTotal() {
         Random random = new Random(7);
         for (int i = 0; i < 1_000; i++) {
@@ -51,12 +55,14 @@ class MoneyAndSplitTest {
     }
 
     @Test
+    @DisplayName("Rejects amounts with more than two decimals")
     void rejectsAmountsWithMoreThanTwoDecimals() {
         assertThatThrownBy(() -> Money.of("10.005")).isInstanceOf(IllegalArgumentException.class);
         assertThat(Money.of("10.50")).isEqualTo(Money.of("10.5"));
     }
 
     @Test
+    @DisplayName("Percent split handles fractional percentages and must total 100")
     void percentSplitHandlesFractionalPercentagesAndMustTotalHundred() {
         List<Split> result = splits.get(SplitType.PERCENT).split(Money.of("100"),
                 List.of(SplitInput.of("A", "33.33"), SplitInput.of("B", "33.33"), SplitInput.of("C", "33.34")));
@@ -69,6 +75,7 @@ class MoneyAndSplitTest {
     }
 
     @Test
+    @DisplayName("Exact split must add up to the total")
     void exactSplitMustAddUpToTheTotal() {
         assertThatThrownBy(() -> splits.get(SplitType.EXACT).split(Money.of("100"),
                 List.of(SplitInput.of("A", "60"), SplitInput.of("B", "30"))))
@@ -76,6 +83,7 @@ class MoneyAndSplitTest {
     }
 
     @Test
+    @DisplayName("Share split uses weights")
     void shareSplitUsesWeights() {
         List<Split> result = splits.get(SplitType.SHARE).split(Money.of("100"),
                 List.of(SplitInput.of("A", "2"), SplitInput.of("B", "1"), SplitInput.of("C", "1")));
@@ -84,6 +92,7 @@ class MoneyAndSplitTest {
     }
 
     @Test
+    @DisplayName("Rejects duplicate or non-positive participants")
     void rejectsDuplicateOrNonPositiveParticipants() {
         assertThatThrownBy(() -> splits.get(SplitType.EQUAL).split(Money.of("10"),
                 List.of(SplitInput.of("A"), SplitInput.of("A")))).isInstanceOf(InvalidSplitException.class);

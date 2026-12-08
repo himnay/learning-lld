@@ -22,6 +22,7 @@ import com.lld.movieticket.service.BookingService;
 import com.lld.movieticket.service.CatalogService;
 import com.lld.movieticket.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -67,6 +68,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Hold then confirm sells seats exactly once")
     void holdThenConfirmSellsSeatsExactlyOnce() {
         Booking booking = service.holdSeats("u1", "SH1", List.of("A1", "D1"));
         assertThat(booking.amount()).isEqualByComparingTo("550.00"); // regular + premium (row D)
@@ -82,6 +84,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Only one of many concurrent users gets the same seat")
     void onlyOneOfManyConcurrentUsersGetsTheSameSeat() throws InterruptedException {
         AtomicInteger winners = new AtomicInteger();
         CountDownLatch startGun = new CountDownLatch(1);
@@ -106,6 +109,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Overlapping multi-seat requests are all-or-nothing")
     void overlappingMultiSeatRequestsAreAllOrNothing() {
         service.holdSeats("u1", "SH1", List.of("A1", "A2"));
 
@@ -116,6 +120,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Expired hold releases seat and cannot be confirmed")
     void expiredHoldReleasesSeatAndCannotBeConfirmed() {
         Booking slow = service.holdSeats("u1", "SH1", List.of("C3"));
         clock.advance(HOLD.plusSeconds(1));
@@ -128,6 +133,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Scheduler marks stale holds expired")
     void schedulerMarksStaleHoldsExpired() {
         Booking booking = service.holdSeats("u1", "SH1", List.of("C1"));
         clock.advance(HOLD);
@@ -138,6 +144,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Declined payment keeps hold so user can retry")
     void declinedPaymentKeepsHoldSoUserCanRetry() {
         Booking booking = service.holdSeats("u1", "SH1", List.of("A5"));
         gateway.setDeclineAll(true);
@@ -151,6 +158,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Confirm is idempotent")
     void confirmIsIdempotent() {
         Booking booking = service.holdSeats("u1", "SH1", List.of("A7"));
 
@@ -162,6 +170,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Seats lost during slow payment are refunded")
     void seatsLostDuringSlowPaymentAreRefunded() {
         FakePaymentGateway real = new FakePaymentGateway();
         BookingService[] holder = new BookingService[1];
@@ -191,6 +200,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Cancellation refund depends on lead time")
     void cancellationRefundDependsOnLeadTime() {
         Booking early = service.confirm(service.holdSeats("u1", "SH1", List.of("A1")).id());
         assertThat(service.cancel(early.id()).refundedAmount()).isEqualByComparingTo("200.00"); // 30h before
@@ -206,6 +216,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Rejects invalid requests")
     void rejectsInvalidRequests() {
         assertThatThrownBy(() -> service.holdSeats("u1", "SH1", List.of("A1", "A1")))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -219,6 +230,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Demand pricing raises price as show fills")
     void demandPricingRaisesPriceAsShowFills() {
         // fill 50% of 40 seats
         for (int i = 1; i <= 10; i++) {
@@ -229,6 +241,7 @@ class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("Catalog rejects overlapping shows on same screen")
     void catalogRejectsOverlappingShowsOnSameScreen() {
         Map<SeatCategory, BigDecimal> prices = Map.of(SeatCategory.REGULAR, BigDecimal.TEN, SeatCategory.PREMIUM, BigDecimal.TEN);
         // SH1 runs 150 min + 15 min cleaning: next slot opens at +165 min

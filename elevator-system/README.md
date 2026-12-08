@@ -24,6 +24,22 @@ The interviewer looks for three things: a correct **per-car scheduling algorithm
 14. [Going to Production](#14-going-to-production)
 15. [Design Decisions and Trade-offs](#15-design-decisions-and-trade-offs)
 16. [Interview Q&A](#16-interview-qa)
+    - [Q1. Why LOOK and not FCFS, SSTF or SCAN?](#q1-why-look-and-not-fcfs-sstf-or-scan)
+    - [Q2. Can a request starve under LOOK?](#q2-can-a-request-starve-under-look)
+    - [Q3. How do two `TreeSet`s implement LOOK?](#q3-how-do-two-treesets-implement-look)
+    - [Q4. Why doesn't a car going up to 9 stop at 5 for a DOWN call?](#q4-why-doesnt-a-car-going-up-to-9-stop-at-5-for-a-down-call)
+    - [Q5. Why simulate the car to compute an ETA instead of using a distance formula?](#q5-why-simulate-the-car-to-compute-an-eta-instead-of-using-a-distance-formula)
+    - [Q6. The chosen car goes into maintenance right after it was scored. What happens?](#q6-the-chosen-car-goes-into-maintenance-right-after-it-was-scored-what-happens)
+    - [Q7. How would you implement destination dispatch?](#q7-how-would-you-implement-destination-dispatch)
+    - [Q8. How do you handle the morning rush?](#q8-how-do-you-handle-the-morning-rush)
+    - [Q9. How would you optimise for energy instead of waiting time?](#q9-how-would-you-optimise-for-energy-instead-of-waiting-time)
+    - [Q10. Buttons are pressed while the ticker moves the cars. How do you keep state consistent?](#q10-buttons-are-pressed-while-the-ticker-moves-the-cars-how-do-you-keep-state-consistent)
+    - [Q11. Why simulate time with ticks?](#q11-why-simulate-time-with-ticks)
+    - [Q12. Why an enum with a switch instead of the State pattern?](#q12-why-an-enum-with-a-switch-instead-of-the-state-pattern)
+    - [Q13. What changes for a 100-floor building?](#q13-what-changes-for-a-100-floor-building)
+    - [Q14. How would you add a VIP or service mode?](#q14-how-would-you-add-a-vip-or-service-mode)
+    - [Q15. The group controller crashes. Do the elevators stop?](#q15-the-group-controller-crashes-do-the-elevators-stop)
+    - [Q16. How do you test elevator logic without real time?](#q16-how-do-you-test-elevator-logic-without-real-time)
 17. [Complexity](#17-complexity)
 18. [Interview Plan (60-90 min)](#18-interview-plan-60-90-min)
 19. [Project Structure and How to Run](#19-project-structure-and-how-to-run)
@@ -375,60 +391,76 @@ No design is best in every setting. Each row records what this solution chose, w
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
-#### Scheduling
+### Scheduling
 
-**Q1. Why LOOK and not FCFS, SSTF or SCAN?**
+#### Q1. Why LOOK and not FCFS, SSTF or SCAN?
+
 FCFS zig-zags across the building. SSTF (nearest stop first) is efficient but starves far floors while nearby calls keep coming. SCAN sweeps to the top and bottom even when nobody is there. LOOK sweeps only as far as the last request in the current direction, which bounds waiting and avoids wasted travel.
 
-**Q2. Can a request starve under LOOK?**
+#### Q2. Can a request starve under LOOK?
+
 No. A car serves everything ahead in its direction before reversing, so any stop is reached within two sweeps: O(2F) moves plus door time for stops in between, however many new calls arrive.
 
-**Q3. How do two `TreeSet`s implement LOOK?**
+#### Q3. How do two `TreeSet`s implement LOOK?
+
 `upStops` holds car calls above the car plus UP hall calls; `downStops` holds car calls below plus DOWN hall calls. Moving up, the car stops at a floor in `upStops`, or at a floor in `downStops` when nothing is above (the turning point). `ceiling` and `floor` lookups make each decision O(log S).
 
-**Q4. Why doesn't a car going up to 9 stop at 5 for a DOWN call?**
+#### Q4. Why doesn't a car going up to 9 stop at 5 for a DOWN call?
+
 That passenger wants to go down; picking them up now would carry them up first. The DOWN call is served on the way back, after the car reaches 9.
 
-#### Dispatch
+### Dispatch
 
-**Q5. Why simulate the car to compute an ETA instead of using a distance formula?**
+#### Q5. Why simulate the car to compute an ETA instead of using a distance formula?
+
 Distance ignores direction and queued stops: a car two floors away moving away with five stops queued is slower than an idle car six floors away. A formula that models this duplicates the scheduling rules and drifts from them. Copying `LookStops` and running the real `tick()` matches actual behaviour exactly, and a test asserts it.
 
-**Q6. The chosen car goes into maintenance right after it was scored. What happens?**
+#### Q6. The chosen car goes into maintenance right after it was scored. What happens?
+
 `assignHallCall` throws `IllegalStateException`; the dispatcher drops that car and picks the next best. If no car can take the call, it waits in the unassigned queue and is retried every tick.
 
-**Q7. How would you implement destination dispatch?**
+#### Q7. How would you implement destination dispatch?
+
 Passengers enter their destination at the lobby panel. The dispatcher groups passengers with the same or nearby destinations into one car, minimising stops per trip, and tells each passenger which car to take. It is a new `DispatchStrategy` plus a new input (a call with a destination instead of a direction).
 
-**Q8. How do you handle the morning rush?**
+#### Q8. How do you handle the morning rush?
+
 Park idle cars at the lobby, zone the building (cars 1-2 serve floors 1-20, cars 3-4 serve 21-40), or switch to destination dispatch. All are strategies selected by time of day.
 
-**Q9. How would you optimise for energy instead of waiting time?**
+#### Q9. How would you optimise for energy instead of waiting time?
+
 Change the cost function: prefer a car already moving in the right direction, penalise waking an idle car or long empty trips, and accept slightly longer waits. A pluggable cost is exactly why dispatch is a strategy.
 
-#### Concurrency and time
+### Concurrency and time
 
-**Q10. Buttons are pressed while the ticker moves the cars. How do you keep state consistent?**
+#### Q10. Buttons are pressed while the ticker moves the cars. How do you keep state consistent?
+
 Every public `ElevatorCar` method takes the car's lock; the controller is `synchronized` and only takes a car lock while holding its own (fixed order). Listener callbacks are collected under the car lock and fired after unlocking.
 
-**Q11. Why simulate time with ticks?**
+#### Q11. Why simulate time with ticks?
+
 Determinism: tests assert exact stop orders and arrival times, and the ETA comes from running the same engine forward. A production controller is event-driven by floor sensors, but its decisions (stop here or not, which direction next) are the same.
 
-**Q12. Why an enum with a switch instead of the State pattern?**
+#### Q12. Why an enum with a switch instead of the State pattern?
+
 Five small states fit in one method, and seeing all transitions together makes the rules easy to review. If modes multiply (VIP service, earthquake mode) and each gains real behaviour, State classes become the better structure.
 
-#### Extensions and testing
+### Extensions and testing
 
-**Q13. What changes for a 100-floor building?**
+#### Q13. What changes for a 100-floor building?
+
 Zoning with express cars and sky lobbies (transfer floors), destination dispatch per zone, and cars that only serve their zone (`servesFloor`). The ETA for an unreachable floor is infinite, so dispatch skips those cars automatically.
 
-**Q14. How would you add a VIP or service mode?**
+#### Q14. How would you add a VIP or service mode?
+
 A new status (for example `INDEPENDENT_SERVICE`) in which the car ignores hall calls and answers only its own panel. Dispatch skips it like a car in maintenance.
 
-**Q15. The group controller crashes. Do the elevators stop?**
+#### Q15. The group controller crashes. Do the elevators stop?
+
 They should not: each car controller keeps serving its own car calls (degraded mode) while a standby group controller takes over hall-call dispatch.
 
-**Q16. How do you test elevator logic without real time?**
+#### Q16. How do you test elevator logic without real time?
+
 Drive `step()` manually and assert observable behaviour: the order of door openings, arrival ticks, and an idle building at the end. A stress test runs the real ticker every millisecond while 60 virtual threads press buttons, then checks every requested floor was served.
 
 ## 17. Complexity

@@ -4,6 +4,7 @@ import com.lld.library.catalog.Catalog;
 import com.lld.library.model.Book;
 import com.lld.library.policy.PerDayFinePolicy;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -30,6 +31,7 @@ class CatalogAndFineTest {
     }
 
     @Test
+    @DisplayName("Every word must match and each word matches as a prefix")
     void everyWordMustMatchAndEachWordMatchesAsAPrefix() {
         assertThat(titles(catalog.search("rob mart"))).containsExactly("Clean Code");
         assertThat(titles(catalog.search("MART"))).containsExactly("Clean Code", "Designing Data-Intensive Applications");
@@ -38,6 +40,7 @@ class CatalogAndFineTest {
     }
 
     @Test
+    @DisplayName("Field prefix limits a term to one field")
     void fieldPrefixLimitsATermToOneField() {
         assertThat(titles(catalog.search("author:martin"))).containsExactly("Clean Code", "Designing Data-Intensive Applications");
         assertThat(catalog.search("title:martin")).isEmpty();
@@ -45,6 +48,7 @@ class CatalogAndFineTest {
     }
 
     @Test
+    @DisplayName("Search ignores accents and finds ISBNs with hyphens")
     void searchIgnoresAccentsAndFindsIsbnsWithHyphens() {
         assertThat(titles(catalog.search("garcia AÑOS"))).containsExactly("Cien años de soledad");
         assertThat(titles(catalog.search("978-0132350884"))).containsExactly("Clean Code");
@@ -52,12 +56,14 @@ class CatalogAndFineTest {
     }
 
     @Test
+    @DisplayName("Same ISBN cannot be catalogued twice")
     void sameIsbnCannotBeCataloguedTwice() {
         assertThatThrownBy(() -> catalog.add(Book.lendable("9780132350884", "Clean Code 2", "Someone", "X", 2020, "1")))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
+    @DisplayName("Fines start after the grace period and are capped")
     void finesStartAfterTheGracePeriodAndAreCapped() {
         PerDayFinePolicy policy = new PerDayFinePolicy(new BigDecimal("0.50"), 2, new BigDecimal("10.00"));
         LocalDate due = LocalDate.of(2026, 3, 16);

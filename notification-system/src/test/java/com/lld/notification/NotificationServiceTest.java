@@ -25,6 +25,7 @@ import com.lld.notification.user.QuietHours;
 import com.lld.notification.user.UserDirectory;
 import com.lld.notification.user.UserProfile;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -123,6 +124,7 @@ class NotificationServiceTest {
     // ---------- fan-out, preferences, idempotency ----------
 
     @Test
+    @DisplayName("Fans out to every channel and every device")
     void fansOutToEveryChannelAndEveryDevice() {
         Notification notification = service.send(shipped("k1").via(Channel.EMAIL, Channel.SMS, Channel.PUSH).build());
         assertThat(notification.deliveries()).hasSize(4);
@@ -139,6 +141,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Bulk sends are personalised from profile attributes")
     void bulkSendsArePersonalisedFromProfileAttributes() {
         asha.setAttribute("firstName", "Asha");
         users.register(new UserProfile("u2", "bilal@example.com", null, Locale.ENGLISH, ZoneOffset.UTC))
@@ -151,6 +154,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Preferences are respected but security messages cannot be turned off")
     void preferencesAreRespectedButSecurityMessagesCannotBeTurnedOff() {
         asha.setPreference(Category.TRANSACTIONAL, Channel.SMS, false);
 
@@ -165,6 +169,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Retried request is sent only once")
     void retriedRequestIsSentOnlyOnce() {
         Notification first = service.send(shipped("k1").via(Channel.EMAIL).build());
         Notification retry = service.send(shipped("k1").via(Channel.EMAIL).build());
@@ -177,6 +182,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Bulk send suppresses unknown users and missing addresses but sends the rest")
     void bulkSendSuppressesUnknownUsersAndMissingAddressesButSendsTheRest() {
         users.register(new UserProfile("u3", null, null, Locale.ENGLISH, ZoneOffset.UTC));
 
@@ -190,6 +196,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Bad templates are rejected up front and the key stays usable")
     void badTemplatesAreRejectedUpFrontAndTheKeyStaysUsable() {
         NotificationRequest missingName = NotificationRequest.builder("k1", Category.TRANSACTIONAL, "order-shipped")
                 .to("u1").via(Channel.EMAIL).var("orderId", "1").build();
@@ -205,6 +212,7 @@ class NotificationServiceTest {
     // ---------- retries, failover, dead letters ----------
 
     @Test
+    @DisplayName("Transient failures are retried with exponential backoff")
     void transientFailuresAreRetriedWithExponentialBackoff() {
         email.thenReturn(new SendResult.TransientFailure("timeout"), new SendResult.TransientFailure("timeout"));
         Delivery delivery = only(service.send(shipped("k1").via(Channel.EMAIL).build()));
@@ -228,6 +236,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Exhausted retries go to the dead-letter queue and can be redriven")
     void exhaustedRetriesGoToTheDeadLetterQueueAndCanBeRedriven() {
         email.setDown(true);
         Delivery delivery = only(service.send(shipped("k1").via(Channel.EMAIL).build()));
@@ -253,6 +262,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Permanent failures are not retried and dead device tokens are removed")
     void permanentFailuresAreNotRetriedAndDeadDeviceTokensAreRemoved() {
         push.thenReturn(new SendResult.PermanentFailure("unregistered device", true));
         Notification notification = service.send(shipped("k1").via(Channel.PUSH).build());
@@ -266,6 +276,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Fails over to the backup provider and stops calling the broken one")
     void failsOverToTheBackupProviderAndStopsCallingTheBrokenOne() {
         smsPrimary.setDown(true);
         for (int i = 0; i < 5; i++) {
@@ -280,6 +291,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Worker crash after the provider accepted is recovered without a second message")
     void workerCrashAfterTheProviderAcceptedIsRecoveredWithoutASecondMessage() {
         FakeProvider realEmail = new FakeProvider("email-host", Channel.EMAIL);
         NotificationProvider crashesOnce = new NotificationProvider() {
@@ -324,6 +336,7 @@ class NotificationServiceTest {
     // ---------- throttling, quiet hours, scheduling ----------
 
     @Test
+    @DisplayName("Rate limit defers NORMAL, suppresses LOW and never delays CRITICAL messages")
     void rateLimitDefersNormalMessagesSuppressesLowOnesAndNeverDelaysCritical() {
         Notification first = service.send(shipped("k1").via(Channel.SMS).priority(Priority.NORMAL).build());
         Notification second = service.send(shipped("k2").via(Channel.SMS).priority(Priority.NORMAL).build());
@@ -349,6 +362,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Quiet hours hold interruptive messages until morning but not codes")
     void quietHoursHoldInterruptiveMessagesUntilMorningButNotCodes() {
         UserProfile bilal = users.register(new UserProfile("u2", "bilal@example.com", "+15550000002",
                 Locale.ENGLISH, ZoneId.of("America/New_York")));
@@ -374,6 +388,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Scheduled notification can be cancelled before it goes out")
     void scheduledNotificationCanBeCancelledBeforeItGoesOut() {
         Notification notification = service.send(shipped("k1").via(Channel.EMAIL)
                 .sendAt(clock.instant().plus(Duration.ofHours(1))).build());
@@ -390,6 +405,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Opting out after a campaign was scheduled is honoured")
     void optingOutAfterACampaignWasScheduledIsHonoured() {
         asha.setPreference(Category.MARKETING, Channel.EMAIL, true);
         Notification promo = service.send(promo("k1").via(Channel.EMAIL)
@@ -407,6 +423,7 @@ class NotificationServiceTest {
     // ---------- inbox and receipts ----------
 
     @Test
+    @DisplayName("In-app messages land in the inbox newest first")
     void inAppMessagesLandInTheInboxNewestFirst() {
         service.send(shipped("k1").via(Channel.IN_APP).build());
         service.send(shipped("k2").via(Channel.IN_APP).var("orderId", "43").build());
@@ -420,6 +437,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Receipts complete the status and hard bounces suppress the address")
     void receiptsCompleteTheStatusAndHardBouncesSuppressTheAddress() {
         Notification first = service.send(shipped("k1").via(Channel.EMAIL).build());
         Notification second = service.send(shipped("k2").via(Channel.EMAIL).build());
@@ -439,6 +457,7 @@ class NotificationServiceTest {
     // ---------- concurrency ----------
 
     @Test
+    @DisplayName("Concurrent retries of one request create one notification")
     void concurrentRetriesOfOneRequestCreateOneNotification() throws Exception {
         NotificationRequest request = shipped("same-key").via(Channel.EMAIL).build();
         Set<Notification> results = ConcurrentHashMap.newKeySet();
@@ -461,6 +480,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Parallel workers send every delivery exactly once")
     void parallelWorkersSendEveryDeliveryExactlyOnce() {
         for (int i = 0; i < 100; i++) {
             users.register(new UserProfile("bulk" + i, "bulk" + i + "@example.com", null, Locale.ENGLISH, ZoneOffset.UTC));
@@ -483,6 +503,7 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("Background workers deliver without manual dispatch")
     void backgroundWorkersDeliverWithoutManualDispatch() throws Exception {
         FakeProvider liveEmail = new FakeProvider("email-live", Channel.EMAIL);
         Clock real = Clock.systemUTC();

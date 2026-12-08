@@ -25,6 +25,23 @@ Interviewers use this problem to test **money correctness** (rounding, no lost c
 15. [Scaling to Production](#15-scaling-to-production)
 16. [Design Decisions and Trade-offs](#16-design-decisions-and-trade-offs)
 17. [Interview Q&A](#17-interview-qa)
+    - [Q1. Why `long` cents and not `BigDecimal` or `double`?](#q1-why-long-cents-and-not-bigdecimal-or-double)
+    - [Q2. How do you split 100.00 among three people?](#q2-how-do-you-split-10000-among-three-people)
+    - [Q3. Why sort participants by user id before allocating?](#q3-why-sort-participants-by-user-id-before-allocating)
+    - [Q4. Why is delete implemented as a reversal entry?](#q4-why-is-delete-implemented-as-a-reversal-entry)
+    - [Q5. How is an edit done?](#q5-how-is-an-edit-done)
+    - [Q6. What is netting and why do it?](#q6-what-is-netting-and-why-do-it)
+    - [Q7. How do you know the balances are right?](#q7-how-do-you-know-the-balances-are-right)
+    - [Q8. Show me a case where greedy simplification is not optimal.](#q8-show-me-a-case-where-greedy-simplification-is-not-optimal)
+    - [Q9. Why is optimal simplification hard, and how does the DP work?](#q9-why-is-optimal-simplification-hard-and-how-does-the-dp-work)
+    - [Q10. Simplification makes me pay someone I never shared an expense with. Is that acceptable?](#q10-simplification-makes-me-pay-someone-i-never-shared-an-expense-with-is-that-acceptable)
+    - [Q11. Why a lock per group, not a global lock or a lock per pair?](#q11-why-a-lock-per-group-not-a-global-lock-or-a-lock-per-pair)
+    - [Q12. Two retries of the same request arrive at the same time. What happens?](#q12-two-retries-of-the-same-request-arrive-at-the-same-time-what-happens)
+    - [Q13. How do you compute one user's balance across 200 groups at scale?](#q13-how-do-you-compute-one-users-balance-across-200-groups-at-scale)
+    - [Q14. How would you support multiple currencies?](#q14-how-would-you-support-multiple-currencies)
+    - [Q15. How would you add recurring expenses (monthly rent)?](#q15-how-would-you-add-recurring-expenses-monthly-rent)
+    - [Q16. Two people add the same dinner. Can you deduplicate it?](#q16-two-people-add-the-same-dinner-can-you-deduplicate-it)
+    - [Q17. How did you test the algorithms?](#q17-how-did-you-test-the-algorithms)
 18. [Complexity](#18-complexity)
 19. [Interview Plan (60-90 min)](#19-interview-plan-60-90-min)
 20. [Project Structure and How to Run](#20-project-structure-and-how-to-run)
@@ -417,65 +434,82 @@ No design is best in every setting. Each row records what this solution chose, w
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
-#### Money
+### Money
 
-**Q1. Why `long` cents and not `BigDecimal` or `double`?**
+#### Q1. Why `long` cents and not `BigDecimal` or `double`?
+
 `double` cannot represent 0.10 exactly, so sums drift. `BigDecimal` is exact but slower and has equality traps (`2.0` vs `2.00`). Cents in a `long` are exact, fast and compare simply; overflow is checked. For multiple currencies, store the currency and its minor-unit scale with the amount.
 
-**Q2. How do you split 100.00 among three people?**
+#### Q2. How do you split 100.00 among three people?
+
 Largest remainder: each share is `floor(total × weight / Σweights)` in cents, then the leftover cents go to the shares with the largest remainders, ties to the earliest participant. 100.00 becomes 33.34, 33.33 and 33.33, and the shares always sum to the total.
 
-**Q3. Why sort participants by user id before allocating?**
+#### Q3. Why sort participants by user id before allocating?
+
 Determinism: the same expense produces the same cents whatever order the client sent participants in. Idempotent retries, replay and tests stay stable.
 
-#### Ledger
+### Ledger
 
-**Q4. Why is delete implemented as a reversal entry?**
+#### Q4. Why is delete implemented as a reversal entry?
+
 Deleting a row rewrites history: balances can no longer be explained or rebuilt, and concurrent readers may see half-applied changes. A reversal is a new entry with the opposite effect, so the ledger stays append-only, auditable and replayable. Reversing a reversal is rejected.
 
-**Q5. How is an edit done?**
+#### Q5. How is an edit done?
+
 Reverse the old expense and add the corrected one, each with its own idempotency key. The history shows exactly what changed and when.
 
-**Q6. What is netting and why do it?**
+#### Q6. What is netting and why do it?
+
 If Bilal owes Asha 30 and later Asha owes Bilal 50, store only "Asha owes Bilal 20". Each pair has at most one non-zero direction, which keeps the sheet small and the "who owes whom" view honest.
 
-**Q7. How do you know the balances are right?**
+#### Q7. How do you know the balances are right?
+
 Two invariants: every expense's splits sum to its total, and every group's net balances sum to zero. `verifyLedger` replays the ledger into a fresh sheet and compares it with the live one; the concurrency test runs it after 1,000 parallel expenses.
 
-#### Simplification
+### Simplification
 
-**Q8. Show me a case where greedy simplification is not optimal.**
+#### Q8. Show me a case where greedy simplification is not optimal.
+
 Balances A +10, B +9, C +8, D −17, E −10. Greedy pairs the largest creditor with the largest debtor and needs 4 payments. Optimal finds two zero-sum groups, {A, E} and {B, C, D}, and needs 3: E pays A 10, D pays B 9 and C 8.
 
-**Q9. Why is optimal simplification hard, and how does the DP work?**
+#### Q9. Why is optimal simplification hard, and how does the DP work?
+
 A zero-sum group of size s needs s−1 payments, so the minimum is `n − (maximum number of disjoint zero-sum groups)`. Finding that maximum generalises subset sum, so it is NP-hard. For n ≤ 16, `dp[mask]` stores the largest number of zero-sum prefixes over orderings of the people in `mask`, in O(2^n · n). The best ordering is rebuilt and cut at zero-sum boundaries, and each segment is settled greedily.
 
-**Q10. Simplification makes me pay someone I never shared an expense with. Is that acceptable?**
+#### Q10. Simplification makes me pay someone I never shared an expense with. Is that acceptable?
+
 Mathematically it is equivalent, but it can confuse people. That is why real apps make "simplify debts" a group setting. The service always offers the raw pairwise debts as well.
 
-#### Concurrency and scale
+### Concurrency and scale
 
-**Q11. Why a lock per group, not a global lock or a lock per pair?**
+#### Q11. Why a lock per group, not a global lock or a lock per pair?
+
 One expense changes several pairs at once and the group must still sum to zero, so the group is the consistency boundary (the aggregate, in DDD terms). A global lock serialises unrelated groups; locks per pair would need multi-lock ordering for every expense.
 
-**Q12. Two retries of the same request arrive at the same time. What happens?**
+#### Q12. Two retries of the same request arrive at the same time. What happens?
+
 The idempotency check runs inside the group lock, so the second finds the first one's entry and returns it. If the payload differs, it fails with "different request".
 
-**Q13. How do you compute one user's balance across 200 groups at scale?**
+#### Q13. How do you compute one user's balance across 200 groups at scale?
+
 Groups are sharded by group id, so a user's groups live on many shards. Maintain a per-user balance read model, updated asynchronously from ledger events (CQRS); the authoritative numbers stay per group.
 
-**Q14. How would you support multiple currencies?**
+#### Q14. How would you support multiple currencies?
+
 Store the currency per expense, keep balances per (pair, currency), and never add different currencies. Settle-up can convert at a stated rate recorded on the settlement entry for audit.
 
-#### Extensions and testing
+### Extensions and testing
 
-**Q15. How would you add recurring expenses (monthly rent)?**
+#### Q15. How would you add recurring expenses (monthly rent)?
+
 A scheduler creates the expense each period with a deterministic idempotency key such as `rent-<groupId>-2026-06`, so a re-run or retry cannot create it twice.
 
-**Q16. Two people add the same dinner. Can you deduplicate it?**
+#### Q16. Two people add the same dinner. Can you deduplicate it?
+
 Not automatically: different idempotency keys mean different requests. Detect likely duplicates (same payer, amount and day) and warn; users delete one by reversal.
 
-**Q17. How did you test the algorithms?**
+#### Q17. How did you test the algorithms?
+
 Known examples (the 4-versus-3 case) plus 300 random groups: every plan must settle all balances to zero, and the optimal plan must never be longer than greedy.
 
 ## 18. Complexity

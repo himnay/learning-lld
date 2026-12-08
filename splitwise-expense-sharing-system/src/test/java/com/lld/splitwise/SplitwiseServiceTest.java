@@ -13,6 +13,7 @@ import com.lld.splitwise.service.SplitwiseService;
 import com.lld.splitwise.simplify.OptimalDebtSimplifier;
 import com.lld.splitwise.split.SplitStrategyRegistry;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -50,6 +51,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Equal expense makes everyone else owe the payer")
     void equalExpenseMakesEveryoneElseOweThePayer() {
         equal("k1", a, "90", a, b, c);
 
@@ -61,6 +63,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Payer does not have to be a participant")
     void payerDoesNotHaveToBeAParticipant() {
         equal("k1", a, "50", b, c);
 
@@ -69,6 +72,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Opposing debts between two people are netted")
     void opposingDebtsBetweenTwoPeopleAreNetted() {
         equal("k1", a, "60", a, b);  // b owes a 30
         equal("k2", b, "100", a, b); // a owes b 50
@@ -79,6 +83,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Outsiders cannot pay or participate")
     void outsidersCannotPayOrParticipate() {
         String outsider = service.registerUser("Dev", "dev@example.com").id();
 
@@ -89,6 +94,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Retried request does not create a second expense")
     void retriedRequestDoesNotCreateASecondExpense() {
         Expense first = equal("save-click-1", a, "90", a, b, c);
         Expense retry = equal("save-click-1", a, "90", a, b, c);
@@ -100,6 +106,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Delete appends a reversal and restores balances")
     void deleteAppendsAReversalAndRestoresBalances() {
         Expense dinner = equal("k1", a, "90", a, b, c);
 
@@ -115,6 +122,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Settle up reduces debt and rejects overpayment")
     void settleUpReducesDebtAndRejectsOverpayment() {
         equal("k1", a, "90", a, b, c); // b owes a 30
 
@@ -132,6 +140,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Member with an open balance cannot leave")
     void memberWithAnOpenBalanceCannotLeave() {
         equal("k1", a, "90", a, b, c);
 
@@ -142,6 +151,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Suggested settlements use the fewest payments")
     void suggestedSettlementsUseTheFewestPayments() {
         String d = service.registerUser("Dee", "dee@example.com").id();
         String e = service.registerUser("Eli", "eli@example.com").id();
@@ -158,6 +168,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Concurrent expenses keep balances exact")
     void concurrentExpensesKeepBalancesExact() throws InterruptedException {
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 1_000; i++) {
@@ -173,6 +184,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Listeners see each new entry exactly once")
     void listenersSeeEachNewEntryExactlyOnce() {
         AtomicInteger events = new AtomicInteger();
         service.addListener(entry -> events.incrementAndGet());
@@ -192,6 +204,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Overall balance sums every group")
     void overallBalanceSumsEveryGroup() {
         Group flat = service.createGroup("Flat", List.of(a, b));
         equal("k1", a, "90", a, b, c);                       // trip: a is owed 60
@@ -202,6 +215,7 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Registered users have normalised emails")
     void registeredUsersHaveNormalisedEmails() {
         User user = service.registerUser("Zed", "  Zed@Example.COM ");
         assertThat(user.email()).isEqualTo("zed@example.com");

@@ -23,6 +23,24 @@ Classic LLD round question. It looks simple, so the interviewer spends most of t
 13. [Scaling to Production](#13-scaling-to-production)
 14. [Design Decisions and Trade-offs](#14-design-decisions-and-trade-offs)
 15. [Interview Q&A](#15-interview-qa)
+    - [Q1. Why is `VehicleType` an enum with a compatibility list instead of a `Vehicle` class hierarchy?](#q1-why-is-vehicletype-an-enum-with-a-compatibility-list-instead-of-a-vehicle-class-hierarchy)
+    - [Q2. Why not make `ParkingLot` a singleton?](#q2-why-not-make-parkinglot-a-singleton)
+    - [Q3. What is the source of truth for free spots: the counters or the pools?](#q3-what-is-the-source-of-truth-for-free-spots-the-counters-or-the-pools)
+    - [Q4. Why a `ConcurrentSkipListSet` and not a `PriorityQueue` or `ConcurrentLinkedQueue`?](#q4-why-a-concurrentskiplistset-and-not-a-priorityqueue-or-concurrentlinkedqueue)
+    - [Q5. Two cars race for the last spot. Walk me through it.](#q5-two-cars-race-for-the-last-spot-walk-me-through-it)
+    - [Q6. If `pollFirst()` is atomic, why is there also a CAS on the spot?](#q6-if-pollfirst-is-atomic-why-is-there-also-a-cas-on-the-spot)
+    - [Q7. How do you stop two exit gates from charging the same ticket?](#q7-how-do-you-stop-two-exit-gates-from-charging-the-same-ticket)
+    - [Q8. Why are declined payments not cached by the idempotency layer?](#q8-why-are-declined-payments-not-cached-by-the-idempotency-layer)
+    - [Q9. The interviewer prefers locks. How do you defend lock-free?](#q9-the-interviewer-prefers-locks-how-do-you-defend-lock-free)
+    - [Q10. Why store the tariff version on the ticket?](#q10-why-store-the-tariff-version-on-the-ticket)
+    - [Q11. Surge is applied at exit. Isn't that unfair?](#q11-surge-is-applied-at-exit-isnt-that-unfair)
+    - [Q12. How would you add monthly passes or validated (stamped) parking?](#q12-how-would-you-add-monthly-passes-or-validated-stamped-parking)
+    - [Q13. How would you charge for EV charging?](#q13-how-would-you-charge-for-ev-charging)
+    - [Q14. How would you add reservations?](#q14-how-would-you-add-reservations)
+    - [Q15. How does this change for a city-wide system with 1,000 lots?](#q15-how-does-this-change-for-a-city-wide-system-with-1000-lots)
+    - [Q16. What happens when a gate loses connectivity?](#q16-what-happens-when-a-gate-loses-connectivity)
+    - [Q17. How did you test the concurrency claims?](#q17-how-did-you-test-the-concurrency-claims)
+    - [Q18. What would you cut if the interviewer said "one gate, 50 spots"?](#q18-what-would-you-cut-if-the-interviewer-said-one-gate-50-spots)
 16. [Complexity](#16-complexity)
 17. [Interview Plan (60-90 min)](#17-interview-plan-60-90-min)
 18. [Project Structure and How to Run](#18-project-structure-and-how-to-run)
@@ -496,68 +514,86 @@ No design is best in every setting. Each row records what this solution chose, w
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
-#### Modelling
+### Modelling
 
-**Q1. Why is `VehicleType` an enum with a compatibility list instead of a `Vehicle` class hierarchy?**
+#### Q1. Why is `VehicleType` an enum with a compatibility list instead of a `Vehicle` class hierarchy?
+
 Vehicles differ in data (which spots fit, in which order), not in behaviour. A hierarchy adds classes that each override one method. The enum keeps all fit rules in one place, and the list order doubles as the fallback order. If behaviour ever diverges (EV charging sessions), it goes into its own component, not a subclass.
 
-**Q2. Why not make `ParkingLot` a singleton?**
+#### Q2. Why not make `ParkingLot` a singleton?
+
 A singleton hides dependencies, makes tests share state, and fails the day one deployment manages two lots. Building one instance and injecting it gives the same "one lot object" without those costs.
 
-**Q3. What is the source of truth for free spots: the counters or the pools?**
+#### Q3. What is the source of truth for free spots: the counters or the pools?
+
 The pools. `claimNearest` removes a spot from a pool atomically; counters change only after a successful pool operation and serve displays and floor selection. A stale counter can make a choice less optimal, never incorrect.
 
-**Q4. Why a `ConcurrentSkipListSet` and not a `PriorityQueue` or `ConcurrentLinkedQueue`?**
+#### Q4. Why a `ConcurrentSkipListSet` and not a `PriorityQueue` or `ConcurrentLinkedQueue`?
+
 We need ordering (nearest spot first), an atomic "remove first" under concurrency, and removal of a specific spot when it goes out of service. `PriorityQueue` is not thread-safe; `PriorityBlockingQueue` takes one lock and removes arbitrary elements in O(n); `ConcurrentLinkedQueue` has no ordering. The skip list gives all three in O(log n) without locks.
 
-#### Concurrency
+### Concurrency
 
-**Q5. Two cars race for the last spot. Walk me through it.**
+#### Q5. Two cars race for the last spot. Walk me through it.
+
 Both gates call `pollFirst()` on the same pool. It is atomic, so only one receives the spot. The winner CASes the spot's occupant from null to its vehicle. The loser finds the pool empty, tries the next compatible type and floor, and finally gets `ParkingFullException`. The 200-thread test asserts exactly 50 tickets with 50 distinct spots for 50 spots.
 
-**Q6. If `pollFirst()` is atomic, why is there also a CAS on the spot?**
+#### Q6. If `pollFirst()` is atomic, why is there also a CAS on the spot?
+
 Defence in depth. Spots re-enter pools on exit and after repair; the CAS guarantees a spot is never occupied twice even if a bug or race re-adds it. Release also checks the expected vehicle, so a stale exit cannot free someone else's spot.
 
-**Q7. How do you stop two exit gates from charging the same ticket?**
+#### Q7. How do you stop two exit gates from charging the same ticket?
+
 The ticket moves `ACTIVE -> PROCESSING` by CAS; only one gate wins. The other gets "being processed", or the stored receipt if payment already finished. The gateway call uses the ticket id as its idempotency key, so a retried charge returns the first result.
 
-**Q8. Why are declined payments not cached by the idempotency layer?**
+#### Q8. Why are declined payments not cached by the idempotency layer?
+
 A decline is final for that card, not for the ticket. The driver must be able to retry with another card or cash; caching the decline would block every retry. Only successes are cached.
 
-**Q9. The interviewer prefers locks. How do you defend lock-free?**
+#### Q9. The interviewer prefers locks. How do you defend lock-free?
+
 Start with `synchronized park()` and `synchronized exit()`: correct and simple. Then note that every gate now waits on one monitor. The lock-free version keeps the same guarantees (one spot, one ticket, one charge) and lets gates proceed independently. Both are valid; the choice depends on gate count and latency goals.
 
-#### Pricing
+### Pricing
 
-**Q10. Why store the tariff version on the ticket?**
+#### Q10. Why store the tariff version on the ticket?
+
 If prices change at noon, a car that entered at 9 should pay the tariff posted at 9. Storing the version rather than a price lets checkout apply the right rules to any duration.
 
-**Q11. Surge is applied at exit. Isn't that unfair?**
+#### Q11. Surge is applied at exit. Isn't that unfair?
+
 It is a product decision. Either snapshot the multiplier on the ticket at entry (fair to drivers), or apply it at exit and show it on entry displays (protects revenue during spikes). The decorator supports both; the ticket would carry the multiplier.
 
-**Q12. How would you add monthly passes or validated (stamped) parking?**
+#### Q12. How would you add monthly passes or validated (stamped) parking?
+
 As pricing decorators: a pass holder pays zero during the pass period; a shop stamp subtracts a discount. `ParkingLot` does not change.
 
-**Q13. How would you charge for EV charging?**
+#### Q13. How would you charge for EV charging?
+
 As a separate charging session billed by kWh, linked to the ticket and added to the receipt. Time-based and energy-based billing stay separate.
 
-#### Extensions and scale
+### Extensions and scale
 
-**Q14. How would you add reservations?**
+#### Q14. How would you add reservations?
+
 A `RESERVED` spot state with an expiry: reserved spots leave the free pool, the holder's entry claims that exact spot, and a scheduler returns no-shows to the pool. A reservation-fee decorator handles pricing.
 
-**Q15. How does this change for a city-wide system with 1,000 lots?**
+#### Q15. How does this change for a city-wide system with 1,000 lots?
+
 Partition by `lot_id`; lots are independent. Stateless services in front, PostgreSQL as the source of truth (`FOR UPDATE SKIP LOCKED` to claim spots), Redis sorted sets per (lot, type) for a fast `ZPOPMIN`, and Kafka events for boards and billing.
 
-**Q16. What happens when a gate loses connectivity?**
+#### Q16. What happens when a gate loses connectivity?
+
 It issues offline tickets with a gate prefix and local time, lets the driver park in any free spot, and syncs when the network returns. Exit accepts offline tickets and reconciles.
 
-#### Testing and scope
+### Testing and scope
 
-**Q17. How did you test the concurrency claims?**
+#### Q17. How did you test the concurrency claims?
+
 200 virtual threads wait on a `CountDownLatch`, then call `park` together against 50 spots. The test asserts exactly 50 tickets and 50 distinct spots. A fixed `Clock` makes the pricing tests deterministic.
 
-**Q18. What would you cut if the interviewer said "one gate, 50 spots"?**
+#### Q18. What would you cut if the interviewer said "one gate, 50 spots"?
+
 Lock-free pools, versioned tariffs and decorators. A `synchronized` facade over a list of spots with one hourly rate covers it; mention the upgrades as the scaling path (YAGNI).
 
 ## 16. Complexity

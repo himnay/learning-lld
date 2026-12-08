@@ -9,6 +9,7 @@ import com.lld.elevator.dispatch.RoundRobinStrategy;
 import com.lld.elevator.model.Direction;
 import com.lld.elevator.model.ElevatorStatus;
 import com.lld.elevator.model.HallCall;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -62,6 +63,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Serves car calls in sweep order, not press order")
     void servesCarCallsInSweepOrderNotPressOrder() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 5);
@@ -74,6 +76,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Opposite direction hall call is served on the way back")
     void oppositeDirectionHallCallIsServedOnTheWayBack() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 9);
@@ -86,6 +89,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Same direction hall call is picked up on the way")
     void sameDirectionHallCallIsPickedUpOnTheWay() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 9);
@@ -98,6 +102,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Topmost down call is the turning point")
     void topmostDownCallIsTheTurningPoint() {
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
@@ -112,6 +117,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("ETA dispatch beats raw distance")
     void etaDispatchBeatsRawDistance() {
         ElevatorCar a = car(1, 2);
         ElevatorCar b = car(2, 9);
@@ -124,6 +130,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Estimated arrival matches actual arrival")
     void estimatedArrivalMatchesActualArrival() {
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
@@ -145,6 +152,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Pressing the same hall button twice returns the assigned car")
     void pressingTheSameHallButtonTwiceReturnsTheAssignedCar() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0), car(2, 10)), new RoundRobinStrategy());
         ElevatorCar first = controller.requestElevator(6, Direction.UP).orElseThrow();
@@ -153,6 +161,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Hall call at the idle car's floor opens doors immediately")
     void hallCallAtTheIdleCarsFloorOpensDoorsImmediately() {
         ElevatorCar car = car(1, 4);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
@@ -164,6 +173,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Hall call at current floor does not hijack a car heading the other way")
     void hallCallAtCurrentFloorDoesNotHijackACarHeadingTheOtherWay() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 5);
@@ -179,6 +189,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Passenger choosing the floor being passed is served on the way back")
     void passengerChoosingTheFloorBeingPassedIsServedOnTheWayBack() {
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
@@ -193,6 +204,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Maintenance hands pending hall calls to another car")
     void maintenanceHandsPendingHallCallsToAnotherCar() {
         ElevatorCar a = car(1, 0);
         ElevatorCar b = car(2, 10);
@@ -208,6 +220,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Calls are queued when no car can take them and served later")
     void callsAreQueuedWhenNoCarCanTakeThemAndServedLater() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.takeOutOfService(1);
@@ -222,6 +235,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Full car is skipped for hall calls")
     void fullCarIsSkippedForHallCalls() {
         ElevatorCar full = car(1, 5);
         ElevatorCar empty = car(2, 0);
@@ -232,6 +246,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Overload and door sensor keep doors open")
     void overloadAndDoorSensorKeepDoorsOpen() {
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
@@ -256,6 +271,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Fire recall sends every car to the lobby with doors open")
     void fireRecallSendsEveryCarToTheLobbyWithDoorsOpen() {
         ElevatorCar a = car(1, 6);
         ElevatorCar b = car(2, 9);
@@ -282,6 +298,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Rejects invalid input")
     void rejectsInvalidInput() {
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
 
@@ -292,6 +309,7 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Concurrent button presses while running are all served")
     void concurrentButtonPressesWhileRunningAreAllServed() throws Exception {
         List<ElevatorCar> cars = List.of(car(1, 0), car(2, 5), car(3, 10));
         ElevatorController controller = new ElevatorController(cars, new EtaDispatchStrategy());

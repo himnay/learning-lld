@@ -25,6 +25,26 @@ This is an **infrastructure** LLD question. Interviewers probe reliability patte
 15. [Scaling to Production](#15-scaling-to-production)
 16. [Design Decisions and Trade-offs](#16-design-decisions-and-trade-offs)
 17. [Interview Q&A](#17-interview-qa)
+    - [Q1. Why is `send` asynchronous?](#q1-why-is-send-asynchronous)
+    - [Q2. What delivery guarantee do you give, and why not exactly-once?](#q2-what-delivery-guarantee-do-you-give-and-why-not-exactly-once)
+    - [Q3. A worker crashes right after the provider accepted the message. Walk me through recovery.](#q3-a-worker-crashes-right-after-the-provider-accepted-the-message-walk-me-through-recovery)
+    - [Q4. What is a fencing token and why do you need it?](#q4-what-is-a-fencing-token-and-why-do-you-need-it)
+    - [Q5. How do you choose retry delays, and why jitter?](#q5-how-do-you-choose-retry-delays-and-why-jitter)
+    - [Q6. How do the circuit breaker and failover work together?](#q6-how-do-the-circuit-breaker-and-failover-work-together)
+    - [Q7. Why don't permanent failures count against the breaker?](#q7-why-dont-permanent-failures-count-against-the-breaker)
+    - [Q8. Failover can cause duplicates. Is that acceptable?](#q8-failover-can-cause-duplicates-is-that-acceptable)
+    - [Q9. How do priorities work without starving marketing?](#q9-how-do-priorities-work-without-starving-marketing)
+    - [Q10. Why a token bucket instead of a fixed window counter?](#q10-why-a-token-bucket-instead-of-a-fixed-window-counter)
+    - [Q11. Why drop LOW but defer NORMAL when a user is over the limit?](#q11-why-drop-low-but-defer-normal-when-a-user-is-over-the-limit)
+    - [Q12. How are quiet hours computed across time zones and daylight saving time?](#q12-how-are-quiet-hours-computed-across-time-zones-and-daylight-saving-time)
+    - [Q13. Why check preferences twice?](#q13-why-check-preferences-twice)
+    - [Q14. Why render templates at intake rather than at send time?](#q14-why-render-templates-at-intake-rather-than-at-send-time)
+    - [Q15. How do you send a campaign to 10 million users?](#q15-how-do-you-send-a-campaign-to-10-million-users)
+    - [Q16. The SMS vendor allows 100 messages per second for the whole account. Where does that limit live?](#q16-the-sms-vendor-allows-100-messages-per-second-for-the-whole-account-where-does-that-limit-live)
+    - [Q17. How would you add WhatsApp as a channel?](#q17-how-would-you-add-whatsapp-as-a-channel)
+    - [Q18. How would you build digests ("12 people liked your post")?](#q18-how-would-you-build-digests-12-people-liked-your-post)
+    - [Q19. Can you guarantee ordering per user?](#q19-can-you-guarantee-ordering-per-user)
+    - [Q20. How did you test all of this without real providers?](#q20-how-did-you-test-all-of-this-without-real-providers)
 18. [Complexity](#18-complexity)
 19. [Interview Plan (60-90 min)](#19-interview-plan-60-90-min)
 20. [Project Structure and How to Run](#20-project-structure-and-how-to-run)
@@ -462,74 +482,94 @@ No design is best in every setting. Each row records what this solution chose, w
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
-#### Delivery guarantees
+### Delivery guarantees
 
-**Q1. Why is `send` asynchronous?**
+#### Q1. Why is `send` asynchronous?
+
 Providers are slow and unreliable; a synchronous call would tie the caller's latency and availability to the slowest vendor and make retries the caller's problem. Intake validates, renders and enqueues in milliseconds; workers deal with the vendors.
 
-**Q2. What delivery guarantee do you give, and why not exactly-once?**
+#### Q2. What delivery guarantee do you give, and why not exactly-once?
+
 At-least-once processing with idempotent effects. Exactly-once across an external provider is impossible: if the provider accepts and the response is lost, we cannot know whether it sent. We retry and rely on the provider de-duplicating by our delivery id; intake de-duplicates client retries with idempotency keys.
 
-**Q3. A worker crashes right after the provider accepted the message. Walk me through recovery.**
+#### Q3. A worker crashes right after the provider accepted the message. Walk me through recovery.
+
 The delivery stays SENDING. `requeueStuck` finds deliveries claimed longer ago than the visibility timeout, increments their fencing token and puts them back in the queue. The next worker sends again with the same delivery id, and the provider returns the original result instead of sending twice. The test asserts one message and two provider calls.
 
-**Q4. What is a fencing token and why do you need it?**
+#### Q4. What is a fencing token and why do you need it?
+
 A counter that changes every time a delivery is claimed or reclaimed. A worker must present its token to record a result. If a slow (not dead) worker finishes after its claim was taken back, its token is stale and the result is ignored, so it cannot overwrite the newer attempt.
 
-#### Retries and failover
+### Retries and failover
 
-**Q5. How do you choose retry delays, and why jitter?**
+#### Q5. How do you choose retry delays, and why jitter?
+
 `delay = random(0, min(cap, base × 2^(attempt−1)))`. Exponential growth gives a struggling provider room to recover; full jitter spreads thousands of retries that failed at the same moment so they do not hit the provider together when it comes back.
 
-**Q6. How do the circuit breaker and failover work together?**
+#### Q6. How do the circuit breaker and failover work together?
+
 The router tries providers in order, skipping those whose breaker is open. A transient failure counts against that provider's breaker, and the router immediately tries the next provider within the same attempt. After the cool-down the breaker lets one trial request through; success closes it.
 
-**Q7. Why don't permanent failures count against the breaker?**
+#### Q7. Why don't permanent failures count against the breaker?
+
 "Invalid phone number" says nothing about the provider's health. Counting it would open the circuit because of bad data and push healthy traffic to the backup.
 
-**Q8. Failover can cause duplicates. Is that acceptable?**
+#### Q8. Failover can cause duplicates. Is that acceptable?
+
 If the primary timed out after actually sending, the backup sends again. For OTPs and alerts a rare duplicate beats a missing message. Where duplicates are costly, fail over only on errors known to mean "not sent" (connection refused, 503) and retry the same provider on timeouts.
 
-#### Fairness and throttling
+### Fairness and throttling
 
-**Q9. How do priorities work without starving marketing?**
+#### Q9. How do priorities work without starving marketing?
+
 Smooth weighted round robin over the non-empty priority queues with weights 8/4/2/1. When all are busy, every 15 picks give 8 CRITICAL, 4 HIGH, 2 NORMAL and 1 LOW, interleaved. Strict priority would starve LOW for the whole of an OTP spike.
 
-**Q10. Why a token bucket instead of a fixed window counter?**
+#### Q10. Why a token bucket instead of a fixed window counter?
+
 A fixed window allows twice the limit around a boundary (end of one window, start of the next). A token bucket refills continuously, allows a controlled burst, and says exactly how long until the next token, so a deferred message is scheduled precisely.
 
-**Q11. Why drop LOW but defer NORMAL when a user is over the limit?**
+#### Q11. Why drop LOW but defer NORMAL when a user is over the limit?
+
 A promotion delivered an hour late has little value and adds noise; an order update must still arrive. CRITICAL messages (login codes) bypass the limit entirely, because blocking them locks the user out.
 
-**Q12. How are quiet hours computed across time zones and daylight saving time?**
+#### Q12. How are quiet hours computed across time zones and daylight saving time?
+
 Convert the current instant to the user's zone and check the local time against the window, which may span midnight. If inside, build the end of the window as a local date-time in that zone and convert it back to an instant; `java.time` applies the DST rules during the conversion.
 
-#### Users and content
+### Users and content
 
-**Q13. Why check preferences twice?**
+#### Q13. Why check preferences twice?
+
 At intake, to avoid queuing messages nobody wants; at send time, because users can opt out between scheduling and sending (a campaign scheduled for tomorrow). The second check is what makes an opt-out immediate.
 
-**Q14. Why render templates at intake rather than at send time?**
+#### Q14. Why render templates at intake rather than at send time?
+
 Errors (missing template or variable) reach the caller synchronously, while they can still fix the request. The cost is that scheduled messages carry the content rendered at intake.
 
-#### Scale and extensions
+### Scale and extensions
 
-**Q15. How do you send a campaign to 10 million users?**
+#### Q15. How do you send a campaign to 10 million users?
+
 Not as one 10M-recipient request. A campaign job pages through the audience and submits batches with deterministic idempotency keys (`campaign-42-batch-1873`), so restarts are safe. Campaign traffic goes to low-priority topics with their own consumers, and provider-level quotas throttle the whole campaign.
 
-**Q16. The SMS vendor allows 100 messages per second for the whole account. Where does that limit live?**
+#### Q16. The SMS vendor allows 100 messages per second for the whole account. Where does that limit live?
+
 In the router, as a global token bucket per provider (shared across workers through Redis in production), separate from per-user limits. When it is empty, the delivery is deferred rather than failed.
 
-**Q17. How would you add WhatsApp as a channel?**
+#### Q17. How would you add WhatsApp as a channel?
+
 Add a `Channel` constant (interruptive), a provider adapter, templates and an address on the user profile. Preferences, quiet hours, limits, retries and failover work without changes.
 
-**Q18. How would you build digests ("12 people liked your post")?**
+#### Q18. How would you build digests ("12 people liked your post")?
+
 Collect LOW SOCIAL events per user in a time window (say 30 minutes) and send one summary when the window closes, with one idempotency key per window so it cannot be sent twice.
 
-**Q19. Can you guarantee ordering per user?**
+#### Q19. Can you guarantee ordering per user?
+
 Not across priorities, by design: an OTP should overtake a newsletter. If a stream needs ordering, partition by user id and process each partition in order, or attach a per-user sequence number and let the client reorder.
 
-**Q20. How did you test all of this without real providers?**
+#### Q20. How did you test all of this without real providers?
+
 Scripted `FakeProvider`s return chosen results, go down on demand and count calls; a `MutableClock` moves time through backoff delays, breaker cool-downs and quiet hours. Concurrency tests run 20 identical requests in parallel and 500 deliveries across 8 workers, asserting each message is sent exactly once.
 
 ## 18. Complexity

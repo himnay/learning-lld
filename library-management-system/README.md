@@ -24,6 +24,23 @@ Interviewers use this problem to test **modelling** (title vs physical copy, loa
 14. [Scaling to Production](#14-scaling-to-production)
 15. [Design Decisions and Trade-offs](#15-design-decisions-and-trade-offs)
 16. [Interview Q&A](#16-interview-qa)
+    - [Q1. Why separate `Book` and `BookItem`?](#q1-why-separate-book-and-bookitem)
+    - [Q2. Why is a reservation per title and not per copy?](#q2-why-is-a-reservation-per-title-and-not-per-copy)
+    - [Q3. Why are membership limits an enum instead of member subclasses?](#q3-why-are-membership-limits-an-enum-instead-of-member-subclasses)
+    - [Q4. Why a lock per ISBN and not per copy?](#q4-why-a-lock-per-isbn-and-not-per-copy)
+    - [Q5. The loan limit spans many titles, each with its own lock. How do you enforce it?](#q5-the-loan-limit-spans-many-titles-each-with-its-own-lock-how-do-you-enforce-it)
+    - [Q6. What does the invariant "an AVAILABLE copy means nobody eligible is waiting" give you?](#q6-what-does-the-invariant-an-available-copy-means-nobody-eligible-is-waiting-give-you)
+    - [Q7. Why are notifications sent after releasing the lock?](#q7-why-are-notifications-sent-after-releasing-the-lock)
+    - [Q8. Why can't a member renew if someone is waiting?](#q8-why-cant-a-member-renew-if-someone-is-waiting)
+    - [Q9. Why renew from the current due date and not from today?](#q9-why-renew-from-the-current-due-date-and-not-from-today)
+    - [Q10. How do fines work, and why cap them?](#q10-how-do-fines-work-and-why-cap-them)
+    - [Q11. A copy on hold for someone is reported lost. What happens?](#q11-a-copy-on-hold-for-someone-is-reported-lost-what-happens)
+    - [Q12. How does search-as-you-type work?](#q12-how-does-search-as-you-type-work)
+    - [Q13. How do you handle accents and ISBN formatting?](#q13-how-do-you-handle-accents-and-isbn-formatting)
+    - [Q14. How would you scale this to a city library network with branches?](#q14-how-would-you-scale-this-to-a-city-library-network-with-branches)
+    - [Q15. How would e-books with limited licences fit in?](#q15-how-would-e-books-with-limited-licences-fit-in)
+    - [Q16. What if the daily hold-expiry job runs twice, or while a member is collecting the book?](#q16-what-if-the-daily-hold-expiry-job-runs-twice-or-while-a-member-is-collecting-the-book)
+    - [Q17. How did you test the race for the last copy?](#q17-how-did-you-test-the-race-for-the-last-copy)
 17. [Complexity](#17-complexity)
 18. [Interview Plan (60-90 min)](#18-interview-plan-60-90-min)
 19. [Project Structure and How to Run](#19-project-structure-and-how-to-run)
@@ -447,65 +464,82 @@ No design is best in every setting. Each row records what this solution chose, w
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
-#### Modelling
+### Modelling
 
-**Q1. Why separate `Book` and `BookItem`?**
+#### Q1. Why separate `Book` and `BookItem`?
+
 A title (ISBN, title, authors) is shared by all copies; each copy has its own barcode, rack, status and loan history. Merging them forces a count that cannot say which copy is lost, damaged or on hold.
 
-**Q2. Why is a reservation per title and not per copy?**
+#### Q2. Why is a reservation per title and not per copy?
+
 Members want the book, not copy #3. A per-title FIFO queue is satisfied by whichever copy comes back first, so waits are as short as possible. Per-edition queues (hardcover vs large print) are an extension: queue by edition ISBN.
 
-**Q3. Why are membership limits an enum instead of member subclasses?**
+#### Q3. Why are membership limits an enum instead of member subclasses?
+
 Tiers differ only in numbers (loan limit, loan days, renewals). Data does not need polymorphism. A new tier is one line, and moving the table to a database later is trivial.
 
-#### Concurrency
+### Concurrency
 
-**Q4. Why a lock per ISBN and not per copy?**
+#### Q4. Why a lock per ISBN and not per copy?
+
 The hard operation is "return a copy and hand it to the next person in the title's queue". It spans the copy and the title's reservation queue, so a per-copy lock cannot make it atomic. A global lock would serialise every desk in the library.
 
-**Q5. The loan limit spans many titles, each with its own lock. How do you enforce it?**
+#### Q5. The loan limit spans many titles, each with its own lock. How do you enforce it?
+
 With a CAS loop on the member's loan counter: `tryAcquireLoanSlot` succeeds only below the limit and increments atomically. No member lock is held inside the ISBN lock, and the slot is released if checkout fails later. The test fires 10 concurrent checkouts of different titles at a 3-loan member: exactly 3 succeed.
 
-**Q6. What does the invariant "an AVAILABLE copy means nobody eligible is waiting" give you?**
+#### Q6. What does the invariant "an AVAILABLE copy means nobody eligible is waiting" give you?
+
 Any code that would shelve a copy must first offer it to the queue. Because every path (return, cancelled hold, expired hold, found copy) goes through one method, `handToNextReservationOrShelve`, the rule cannot be bypassed, and checkout can trust that a shelf copy is free to lend.
 
-**Q7. Why are notifications sent after releasing the lock?**
+#### Q7. Why are notifications sent after releasing the lock?
+
 Email is slow and can fail. Holding the title lock during I/O would block every desk working on that title, and a listener calling back into the service could deadlock. Events are collected under the lock and fired afterwards.
 
-#### Rules
+### Rules
 
-**Q8. Why can't a member renew if someone is waiting?**
+#### Q8. Why can't a member renew if someone is waiting?
+
 Renewal would extend one person's use while others wait indefinitely. Refusing keeps the queue moving; the per-tier renewal limit does the same for unpopular books.
 
-**Q9. Why renew from the current due date and not from today?**
+#### Q9. Why renew from the current due date and not from today?
+
 Renewing early should not cost the member days they already had. Renewing from the due date gives the full extra period, capped at the membership end date.
 
-**Q10. How do fines work, and why cap them?**
+#### Q10. How do fines work, and why cap them?
+
 `PerDayFinePolicy` charges per day after a grace period, up to a cap. The cap keeps fines proportional; beyond it the book is effectively lost. Payments reduce the balance; a negative balance is a credit.
 
-**Q11. A copy on hold for someone is reported lost. What happens?**
+#### Q11. A copy on hold for someone is reported lost. What happens?
+
 That hold is released, the member goes back to the head of the queue (they were next), and if another copy is on the shelf it is offered to them immediately.
 
-#### Search
+### Search
 
-**Q12. How does search-as-you-type work?**
+#### Q12. How does search-as-you-type work?
+
 Every word is stored as `any:word` and `field:word` in a sorted skip-list map. A prefix query is a range scan from `any:mar` to `any:mar` followed by the highest character. Terms are ANDed, and the intersection stops early when empty, so "rob mart" finds Robert C. Martin.
 
-**Q13. How do you handle accents and ISBN formatting?**
+#### Q13. How do you handle accents and ISBN formatting?
+
 Text is lower-cased and NFD-normalised with combining marks removed, so "garcia" finds "García". ISBNs are stored and looked up without hyphens or spaces.
 
-#### Scale and operations
+### Scale and operations
 
-**Q14. How would you scale this to a city library network with branches?**
+#### Q14. How would you scale this to a city library network with branches?
+
 Copies get a home branch and a current location, holds a pickup branch, and a transfer state moves copies between branches. Checkout becomes a conditional SQL update, queues are rows locked with `FOR UPDATE`, search moves to Elasticsearch, and notifications go through an outbox.
 
-**Q15. How would e-books with limited licences fit in?**
+#### Q15. How would e-books with limited licences fit in?
+
 A licence behaves like a copy: lending it uses one licence, loans end automatically at the due date (no returns, no fines), and the same reservation queue applies.
 
-**Q16. What if the daily hold-expiry job runs twice, or while a member is collecting the book?**
+#### Q16. What if the daily hold-expiry job runs twice, or while a member is collecting the book?
+
 Each expiry re-checks the reservation and copy under the ISBN lock. A hold collected a second earlier is no longer READY, so the job skips it; a second run finds nothing to do.
 
-**Q17. How did you test the race for the last copy?**
+#### Q17. How did you test the race for the last copy?
+
 50 virtual threads wait on a latch, then try to check out the same title with one copy. Exactly one succeeds, and the copy is on loan once.
 
 ## 17. Complexity

@@ -23,6 +23,24 @@ The interview is really about **seat inventory under contention**: temporary hol
 13. [Scaling to Production](#13-scaling-to-production)
 14. [Design Decisions and Trade-offs](#14-design-decisions-and-trade-offs)
 15. [Interview Q&A](#15-interview-qa)
+    - [Q1. Why lock individual seats instead of the whole show?](#q1-why-lock-individual-seats-instead-of-the-whole-show)
+    - [Q2. Why sort seat ids before locking?](#q2-why-sort-seat-ids-before-locking)
+    - [Q3. What is the difference between a hold and a booking?](#q3-what-is-the-difference-between-a-hold-and-a-booking)
+    - [Q4. The seats are already locked. Why is there a separate commit check?](#q4-the-seats-are-already-locked-why-is-there-a-separate-commit-check)
+    - [Q5. Why lazy expiry instead of a timer per hold?](#q5-why-lazy-expiry-instead-of-a-timer-per-hold)
+    - [Q6. Pessimistic hold or optimistic commit: when would you choose optimistic?](#q6-pessimistic-hold-or-optimistic-commit-when-would-you-choose-optimistic)
+    - [Q7. Payment succeeded but the seats were lost. What happens?](#q7-payment-succeeded-but-the-seats-were-lost-what-happens)
+    - [Q8. The gateway timed out. Did the charge happen?](#q8-the-gateway-timed-out-did-the-charge-happen)
+    - [Q9. The server crashed after charging but before committing. Now what?](#q9-the-server-crashed-after-charging-but-before-committing-now-what)
+    - [Q10. Why lock the price at hold time?](#q10-why-lock-the-price-at-hold-time)
+    - [Q11. How would you implement seat locks with Redis?](#q11-how-would-you-implement-seat-locks-with-redis)
+    - [Q12. And with only a relational database?](#q12-and-with-only-a-relational-database)
+    - [Q13. A blockbuster opens and a million users arrive at 10:00. What breaks first and how do you protect it?](#q13-a-blockbuster-opens-and-a-million-users-arrive-at-1000-what-breaks-first-and-how-do-you-protect-it)
+    - [Q14. Bots hold every seat and never pay. How do you stop it?](#q14-bots-hold-every-seat-and-never-pay-how-do-you-stop-it)
+    - [Q15. How do users see near-real-time seat maps?](#q15-how-do-users-see-near-real-time-seat-maps)
+    - [Q16. How would you support general admission (no seat numbers)?](#q16-how-would-you-support-general-admission-no-seat-numbers)
+    - [Q17. How do you keep groups together and avoid single empty seats?](#q17-how-do-you-keep-groups-together-and-avoid-single-empty-seats)
+    - [Q18. How did you prove there is no double booking?](#q18-how-did-you-prove-there-is-no-double-booking)
 16. [Complexity](#16-complexity)
 17. [Interview Plan (60-90 min)](#17-interview-plan-60-90-min)
 18. [Project Structure and How to Run](#18-project-structure-and-how-to-run)
@@ -418,66 +436,84 @@ No design is best in every setting. Each row records what this solution chose, w
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
-#### Locking and inventory
+### Locking and inventory
 
-**Q1. Why lock individual seats instead of the whole show?**
+#### Q1. Why lock individual seats instead of the whole show?
+
 A show lock serialises every user of a premiere, even those choosing seats on opposite sides of the hall. Per-seat locks let unrelated bookings proceed in parallel. The price is complexity for multi-seat requests: ordered acquisition and rollback.
 
-**Q2. Why sort seat ids before locking?**
+#### Q2. Why sort seat ids before locking?
+
 User A asks for [A2, A3] and B for [A3, A2]. Without an order, A locks A2, B locks A3, and both fail (or wait forever with blocking locks). With a global order both start at A2: one wins outright, the other fails fast and rolls back.
 
-**Q3. What is the difference between a hold and a booking?**
+#### Q3. What is the difference between a hold and a booking?
+
 A hold is a temporary, expiring claim on seats (the lock). A booking is the business record that moves through `PENDING_PAYMENT`, `CONFIRMED`, `CANCELLED` or `EXPIRED`. Seats are sold only when `confirm` commits them to the show.
 
-**Q4. The seats are already locked. Why is there a separate commit check?**
+#### Q4. The seats are already locked. Why is there a separate commit check?
+
 Locks are an optimisation, not the source of truth. A hold can expire while the user is on the bank page, or a Redis failover can drop lock keys. The commit check (in production, the `(show_id, seat_id)` primary key) guarantees a seat is sold once whatever happened to the locks.
 
-**Q5. Why lazy expiry instead of a timer per hold?**
+#### Q5. Why lazy expiry instead of a timer per hold?
+
 The lock carries `expiresAt`; any read after that instant treats it as free. Correctness does not depend on a background job running on time; the scheduler only updates booking statuses and frees memory.
 
-**Q6. Pessimistic hold or optimistic commit: when would you choose optimistic?**
+#### Q6. Pessimistic hold or optimistic commit: when would you choose optimistic?
+
 When contention is low or seats are interchangeable: general admission, small venues, or "best available" assignment at payment time. Optimistic avoids blocked inventory, but some users fail at the very end, which is poor UX for hand-picked seats.
 
-#### Payments and failures
+### Payments and failures
 
-**Q7. Payment succeeded but the seats were lost. What happens?**
+#### Q7. Payment succeeded but the seats were lost. What happens?
+
 `confirm` re-locks and tries to commit; the commit fails because someone bought a seat after the hold expired. The service refunds automatically and cancels the booking: a compensating action instead of a distributed transaction.
 
-**Q8. The gateway timed out. Did the charge happen?**
+#### Q8. The gateway timed out. Did the charge happen?
+
 Unknown. Retrying with the same idempotency key (the booking id) is safe: the gateway returns the first result if it already charged. Bookings stuck in `PAYMENT_IN_PROGRESS` are reconciled by a job that asks the gateway and either confirms or refunds.
 
-**Q9. The server crashed after charging but before committing. Now what?**
+#### Q9. The server crashed after charging but before committing. Now what?
+
 Write a payment record keyed by booking id before calling the gateway (outbox). A recovery job finds payments without a confirmed booking and finishes the commit, or refunds if the seats are gone.
 
-**Q10. Why lock the price at hold time?**
+#### Q10. Why lock the price at hold time?
+
 The user agreed to a price on the seat map. Re-pricing at confirm would surprise them if demand pricing changed during checkout. The cost is a small revenue loss during sudden surges.
 
-#### Scale and abuse
+### Scale and abuse
 
-**Q11. How would you implement seat locks with Redis?**
+#### Q11. How would you implement seat locks with Redis?
+
 `SET seat:{show}:{seat} {bookingId} NX PX 480000` per seat; a multi-seat hold runs as one Lua script so it is atomic. A hash tag on the show id keeps all seats of a show on one shard. Release only if the value still equals your booking id (another small script).
 
-**Q12. And with only a relational database?**
+#### Q12. And with only a relational database?
+
 One statement: `UPDATE show_seat SET status='HELD', ... WHERE show_id=? AND seat_id = ANY(?) AND (status='AVAILABLE' OR hold_expires_at < now())`, committed only if the updated row count equals the number of seats requested.
 
-**Q13. A blockbuster opens and a million users arrive at 10:00. What breaks first and how do you protect it?**
+#### Q13. A blockbuster opens and a million users arrive at 10:00. What breaks first and how do you protect it?
+
 Seat-map reads and the lock store for that one show. Put a virtual waiting room in front (admit users in batches), cache seat maps for 1-2 seconds, keep holds in Redis sharded by show, and let the database be the final arbiter. Rate-limit holds per user and device.
 
-**Q14. Bots hold every seat and never pay. How do you stop it?**
+#### Q14. Bots hold every seat and never pay. How do you stop it?
+
 Max seats per booking, max active holds per user or device, short TTLs, CAPTCHA on suspicious traffic and rate limits. Each hold costs an attacker only one TTL's worth of inventory.
 
-**Q15. How do users see near-real-time seat maps?**
+#### Q15. How do users see near-real-time seat maps?
+
 Serve a cached map with a short TTL and push changes (WebSocket or server-sent events) when seats are held or sold. The hold call is authoritative; a stale map only costs a "seat just taken" message.
 
-#### Extensions and testing
+### Extensions and testing
 
-**Q16. How would you support general admission (no seat numbers)?**
+#### Q16. How would you support general admission (no seat numbers)?
+
 Inventory becomes a counter per show. A hold decrements it atomically (CAS, or `UPDATE ... SET available = available - n WHERE available >= n`) with a TTL record that gives it back; confirm and refunds work the same way.
 
-**Q17. How do you keep groups together and avoid single empty seats?**
+#### Q17. How do you keep groups together and avoid single empty seats?
+
 A validation rule in `holdSeats` rejects selections that leave an isolated seat in a row, and a "best available" search scans rows for contiguous blocks.
 
-**Q18. How did you prove there is no double booking?**
+#### Q18. How did you prove there is no double booking?
+
 100 virtual threads wait on a latch and then try to hold the same seat: exactly one succeeds and exactly one charge is made. Other tests cover overlapping multi-seat requests, expiry during payment and idempotent confirm.
 
 ## 16. Complexity
