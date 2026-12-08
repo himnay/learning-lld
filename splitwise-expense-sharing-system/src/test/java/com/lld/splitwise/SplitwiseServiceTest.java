@@ -1,0 +1,209 @@
+package com.lld.splitwise;
+
+import com.lld.splitwise.model.Expense;
+import com.lld.splitwise.model.ExpenseKind;
+import com.lld.splitwise.model.ExpenseRequest;
+import com.lld.splitwise.model.Group;
+import com.lld.splitwise.model.Money;
+import com.lld.splitwise.model.SplitInput;
+import com.lld.splitwise.model.SplitType;
+import com.lld.splitwise.model.Transaction;
+import com.lld.splitwise.model.User;
+import com.lld.splitwise.service.SplitwiseService;
+import com.lld.splitwise.simplify.OptimalDebtSimplifier;
+import com.lld.splitwise.split.SplitStrategyRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class SplitwiseServiceTest {
+
+    private SplitwiseService service;
+    private String a;
+    private String b;
+    private String c;
+    private Group trip;
+
+    @BeforeEach
+    void setUp() {
+        service = new SplitwiseService(SplitStrategyRegistry.withDefaults(), new OptimalDebtSimplifier(16),
+                Clock.fixed(Instant.parse("2026-02-01T00:00:00Z"), ZoneOffset.UTC));
+        a = service.registerUser("Asha", "asha@example.com").id();
+        b = service.registerUser("Bilal", "bilal@example.com").id();
+        c = service.registerUser("Chen", "chen@example.com").id();
+        trip = service.createGroup("Goa trip", List.of(a, b, c));
+    }
+
+    private Expense equal(String key, String payer, String amount, String... participants) {
+        return service.addExpense(ExpenseRequest.equal(key, trip.id(), "dinner", payer, Money.of(amount), List.of(participants)));
+    }
+
+    @Test
+    void equalExpenseMakesEveryoneElseOweThePayer() {
+        equal("k1", a, "90", a, b, c);
+
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("30"));
+        assertThat(service.amountOwed(trip.id(), c, a)).isEqualTo(Money.of("30"));
+        Map<String, Money> net = service.netBalances(trip.id());
+        assertThat(net).containsEntry(a, Money.of("60")).containsEntry(b, Money.of("-30"));
+        assertThat(net.values().stream().reduce(Money.ZERO, Money::plus)).isEqualTo(Money.ZERO);
+    }
+
+    @Test
+    void payerDoesNotHaveToBeAParticipant() {
+        equal("k1", a, "50", b, c);
+
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("25"));
+        assertThat(service.netBalances(trip.id())).containsEntry(a, Money.of("50"));
+    }
+
+    @Test
+    void opposingDebtsBetweenTwoPeopleAreNetted() {
+        equal("k1", a, "60", a, b);  // b owes a 30
+        equal("k2", b, "100", a, b); // a owes b 50
+
+        assertThat(service.amountOwed(trip.id(), a, b)).isEqualTo(Money.of("20"));
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("-20"));
+        assertThat(service.pairwiseDebts(trip.id())).containsExactly(new Transaction(a, b, Money.of("20")));
+    }
+
+    @Test
+    void outsidersCannotPayOrParticipate() {
+        String outsider = service.registerUser("Dev", "dev@example.com").id();
+
+        assertThatThrownBy(() -> equal("k1", outsider, "10", a, b)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> equal("k2", a, "10", a, outsider)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.registerUser("Asha 2", " ASHA@example.com"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void retriedRequestDoesNotCreateASecondExpense() {
+        Expense first = equal("save-click-1", a, "90", a, b, c);
+        Expense retry = equal("save-click-1", a, "90", a, b, c);
+
+        assertThat(retry).isSameAs(first);
+        assertThat(service.ledger(trip.id())).hasSize(1);
+        assertThatThrownBy(() -> equal("save-click-1", a, "120", a, b, c))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("different request");
+    }
+
+    @Test
+    void deleteAppendsAReversalAndRestoresBalances() {
+        Expense dinner = equal("k1", a, "90", a, b, c);
+
+        Expense reversal = service.deleteExpense(trip.id(), dinner.id());
+
+        assertThat(reversal.kind()).isEqualTo(ExpenseKind.REVERSAL);
+        assertThat(reversal.reversalOf()).isEqualTo(dinner.id());
+        assertThat(service.netBalances(trip.id())).isEmpty();
+        assertThat(service.ledger(trip.id())).hasSize(2);                 // history kept
+        assertThat(service.deleteExpense(trip.id(), dinner.id())).isSameAs(reversal); // idempotent
+        assertThatThrownBy(() -> service.deleteExpense(trip.id(), reversal.id())).isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.verifyLedger(trip.id())).isTrue();
+    }
+
+    @Test
+    void settleUpReducesDebtAndRejectsOverpayment() {
+        equal("k1", a, "90", a, b, c); // b owes a 30
+
+        service.settleUp("pay-1", trip.id(), b, a, Money.of("10"));
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("20"));
+
+        assertThatThrownBy(() -> service.settleUp("pay-2", trip.id(), b, a, Money.of("25")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("only 20.00");
+        assertThatThrownBy(() -> service.settleUp("pay-3", trip.id(), a, b, Money.of("1")))
+                .isInstanceOf(IllegalStateException.class);
+
+        service.settleUp("pay-4", trip.id(), b, a, Money.of("20"));
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.ZERO);
+        assertThat(service.verifyLedger(trip.id())).isTrue();
+    }
+
+    @Test
+    void memberWithAnOpenBalanceCannotLeave() {
+        equal("k1", a, "90", a, b, c);
+
+        assertThatThrownBy(() -> service.removeMember(trip.id(), b)).isInstanceOf(IllegalStateException.class);
+
+        service.settleUp("pay", trip.id(), b, a, Money.of("30"));
+        assertThat(service.removeMember(trip.id(), b).memberIds()).doesNotContain(b);
+    }
+
+    @Test
+    void suggestedSettlementsUseTheFewestPayments() {
+        String d = service.registerUser("Dee", "dee@example.com").id();
+        String e = service.registerUser("Eli", "eli@example.com").id();
+        service.addMember(trip.id(), d);
+        service.addMember(trip.id(), e);
+        service.addExpense(exact("k1", a, "10", e, "10"));   // E owes A 10
+        service.addExpense(exact("k2", b, "9", d, "9"));     // D owes B 9
+        service.addExpense(exact("k3", c, "8", d, "8"));     // D owes C 8
+
+        List<Transaction> plan = service.suggestedSettlements(trip.id());
+
+        assertThat(plan).hasSize(3);
+        DebtSimplifierTest.assertSettles(service.netBalances(trip.id()), plan);
+    }
+
+    @Test
+    void concurrentExpensesKeepBalancesExact() throws InterruptedException {
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 1_000; i++) {
+                String key = "k" + i;
+                pool.submit(() -> equal(key, a, "3", a, b, c));
+            }
+        }
+
+        assertThat(service.ledger(trip.id())).hasSize(1_000);
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("1000"));
+        assertThat(service.amountOwed(trip.id(), c, a)).isEqualTo(Money.of("1000"));
+        assertThat(service.verifyLedger(trip.id())).isTrue();
+    }
+
+    @Test
+    void listenersSeeEachNewEntryExactlyOnce() {
+        AtomicInteger events = new AtomicInteger();
+        service.addListener(entry -> events.incrementAndGet());
+        service.addListener(entry -> {
+            throw new RuntimeException("broken listener must not break expenses");
+        });
+
+        equal("k1", a, "90", a, b, c);
+        equal("k1", a, "90", a, b, c);
+
+        assertThat(events.get()).isEqualTo(1);
+    }
+
+    private ExpenseRequest exact(String key, String payer, String amount, String debtor, String share) {
+        return new ExpenseRequest(key, trip.id(), "item", payer, Money.of(amount), SplitType.EXACT,
+                List.of(SplitInput.of(debtor, share)));
+    }
+
+    @Test
+    void overallBalanceSumsEveryGroup() {
+        Group flat = service.createGroup("Flat", List.of(a, b));
+        equal("k1", a, "90", a, b, c);                       // trip: a is owed 60
+        service.addExpense(ExpenseRequest.equal("k2", flat.id(), "rent", b, Money.of("100"), List.of(a, b))); // flat: a owes 50
+
+        assertThat(service.overallBalance(a)).isEqualTo(Money.of("10"));
+        assertThat(service.overallBalance(b)).isEqualTo(Money.of("20"));
+    }
+
+    @Test
+    void registeredUsersHaveNormalisedEmails() {
+        User user = service.registerUser("Zed", "  Zed@Example.COM ");
+        assertThat(user.email()).isEqualTo("zed@example.com");
+    }
+}
