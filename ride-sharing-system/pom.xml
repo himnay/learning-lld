@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.lld</groupId>
+        <artifactId>learning-lld</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>ride-sharing-system</artifactId>
+    <name>Ride-Sharing System</name>
+    <description>Uber-style matching with a geohash index, sequential driver offers, surge pricing and a ride state machine.</description>
+
+    <properties>
+        <exec.mainClass>com.lld.ridesharing.RideSharingDemo</exec.mainClass>
+    </properties>
+</project>

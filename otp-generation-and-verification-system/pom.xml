@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.lld</groupId>
+        <artifactId>learning-lld</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>otp-generation-and-verification-system</artifactId>
+    <name>OTP Generation and Verification System</name>
+    <description>OTP service with RFC 4226 HOTP and RFC 6238 TOTP, hashed single-use codes, attempt limits and rate limiting.</description>
+
+    <properties>
+        <exec.mainClass>com.lld.otp.OtpDemo</exec.mainClass>
+    </properties>
+</project>

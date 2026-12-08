@@ -1,0 +1,95 @@
+# Low-Level Design Interview Problems (Java 21)
+
+Eighteen classic **low-level design (LLD)** interview problems, each solved as its own Maven module with production-style Java 21 code, tests that prove the tricky cases, a runnable demo, and a README written for a **60-90 minute FAANG-style interview**: requirements, diagrams, concurrency, edge cases, design decisions with their trade-offs, and an interview Q&A.
+
+There is no single "correct" design for any of these problems. Every README states the choices made, the alternatives, why each choice fits the stated requirements, and when the alternative would win.
+
+---
+
+## Problems
+
+| # | Problem | Module | Key concepts | Status |
+|---|---|---|---|---|
+| 1 | Parking Lot System | [parking-lot-system](parking-lot-system/) | Lock-free spot allocation (skip-list pools + CAS), pricing strategies and decorators, versioned tariffs, idempotent payments | ⏳ Planned |
+| 2 | Movie Ticket Booking System | [movie-ticket-booking-system](movie-ticket-booking-system/) | Per-seat TTL locks, ordered multi-seat locking with rollback, hold/confirm, compensation (refund), tiered refunds | ⏳ Planned |
+| 3 | Elevator System | [elevator-system](elevator-system/) | LOOK scheduling, ETA dispatch by simulation, fire recall and maintenance modes, lock ordering | ⏳ Planned |
+| 4 | Splitwise / Expense Sharing System | [splitwise-expense-sharing-system](splitwise-expense-sharing-system/) | Exact money allocation (largest remainder), append-only ledger, greedy vs optimal (bitmask DP) debt simplification | ⏳ Planned |
+| 5 | Library Management System | [library-management-system](library-management-system/) | Per-ISBN locking, FIFO reservations with holds, fines, inverted-index prefix search | ⏳ Planned |
+| 6 | Notification System | [notification-system](notification-system/) | Retries with backoff and jitter, circuit breakers and failover, DLQ, token-bucket rate limits, quiet hours, fencing tokens | ⏳ Planned |
+| 7 | Chat Application | [chat-application](chat-application/) | Per-conversation sequence numbers, idempotent sends, read receipts, cursor sync, multi-device delivery | ⏳ Planned |
+| 8 | Food Delivery System | [food-delivery-system](food-delivery-system/) | Order state machine, spatial index for partner matching, atomic assignment, coupons, idempotent orders | ⏳ Planned |
+| 9 | ATM System | [atm-system](atm-system/) | State pattern, cash dispensing (greedy + DP), PIN hashing and lockout, hold/confirm/reverse with the bank | ⏳ Planned |
+| 10 | Hotel Management System | [hotel-management-system](hotel-management-system/) | Date-range availability, overbooking control, dynamic pricing, cancellation policies, housekeeping | ⏳ Planned |
+| 11 | Ride-Sharing System | [ride-sharing-system](ride-sharing-system/) | Geospatial matching, sequential driver offers, surge pricing per cell, ride state machine | ⏳ Planned |
+| 12 | Shopping Cart System | [shopping-cart-system](shopping-cart-system/) | Promotion engine, coupon stacking rules, guest-to-user cart merge, optimistic versioning | ⏳ Planned |
+| 13 | File Storage System (Google Drive) | [file-storage-system-google-drive](file-storage-system-google-drive/) | Composite tree, content-addressed chunks with dedup, versions, inherited permissions, quotas, trash | ⏳ Planned |
+| 14 | Airline Reservation System | [airline-reservation-system](airline-reservation-system/) | Fare classes, connection search, atomic multi-segment booking, PNR, overbooking, waitlist | ⏳ Planned |
+| 15 | E-commerce Website | [e-commerce-website](e-commerce-website/) | Inventory reservation with TTL, checkout saga with compensation, flash-sale safety, outbox | ⏳ Planned |
+| 16 | Online Bookstore | [online-bookstore](online-bookstore/) | Faceted search, Bayesian ratings, recommendations, physical vs e-book fulfilment | ⏳ Planned |
+| 17 | Social Media Platform | [social-media-platform](social-media-platform/) | Hybrid fan-out feeds, ranking, k-way merge, trending top-k, privacy rules | ⏳ Planned |
+| 18 | OTP Generation and Verification System | [otp-generation-and-verification-system](otp-generation-and-verification-system/) | HOTP/TOTP (RFC 4226/6238), hashed single-use codes, attempt limits, resend cooldown, constant-time compare | ⏳ Planned |
+
+---
+
+## What Every Module Contains
+
+```
+<module>/
+├── README.md                 the interview write-up (see below)
+├── pom.xml
+└── src/
+    ├── main/java/com/lld/... domain model, services, policies, a runnable *Demo class
+    └── test/java/com/lld/... unit, scenario and concurrency tests
+```
+
+Each module README follows the same structure, so they are easy to compare:
+
+| Section | Purpose |
+|---|---|
+| Problem statement, clarifying questions, requirements | Scope the problem the way you would in the first minutes of an interview. |
+| Diagrams (only where relevant) | Use case, class, sequence, state machine, activity, data flow. All in Mermaid, rendered by GitHub. |
+| Design patterns, principles and best practices | Which patterns and principles are used, where, and why. |
+| Concurrency and thread safety | Shared state, the mechanism protecting it, and the test that proves it. |
+| Edge cases and cross-questions | Interviewer follow-ups mapped to the answer and to the test covering it. |
+| Scaling to production | APIs, schema, distributed shape. |
+| Design decisions and trade-offs | Every major choice: alternatives, why, cost, and when the alternative wins. |
+| Interview Q&A | Conceptual and follow-up questions with model answers. |
+| Complexity, interview plan, how to run | Big-O, a minute-by-minute plan, commands. |
+
+---
+
+## Tech Stack and Conventions
+
+- **Java 21 (LTS)**: records, sealed interfaces with pattern-matching `switch`, virtual threads, `java.time`.
+- **Maven** multi-module reactor; one module per problem, no dependencies between modules.
+- **JUnit 5 + AssertJ**. No mocking framework: tests use small hand-written fakes and a controllable `Clock`, which keeps them readable and deterministic.
+- **Concurrency tests** start many virtual threads behind a `CountDownLatch` "start gun" and assert the invariants (no double booking, exact balances, one winner).
+- **Money** is never a `double`: `BigDecimal` or `long` minor units, chosen per problem and justified in its README.
+- **Time** is always injected (`Clock`), so expiry, pricing and scheduling rules are testable to the second.
+
+---
+
+## Build, Test and Run
+
+Requirements: JDK 21 or newer, Maven 3.9+.
+
+```bash
+# build and test everything
+mvn verify
+
+# one module
+mvn -pl parking-lot-system verify
+
+# run a module's demo
+mvn -q -pl parking-lot-system compile exec:java
+```
+
+---
+
+## How to Practise With This Repo
+
+1. Read only the problem statement and clarifying questions of a module.
+2. Spend 30-40 minutes designing it yourself: entities, class diagram, the core workflow, concurrency.
+3. Compare with the README's diagrams and the "Design decisions and trade-offs" table. Different choices are fine if you can defend them.
+4. Go through the edge-case table and the Interview Q&A out loud, as if an interviewer were asking.
+5. Read the tests: each one is a precise statement of a rule or an edge case.
