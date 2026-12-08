@@ -18,7 +18,7 @@ There is no single "correct" design for any of these problems. Every README stat
 | 6 | Notification System | [notification-system](notification-system/) | Retries with backoff and jitter, circuit breakers and failover, DLQ, token-bucket rate limits, quiet hours, fencing tokens | ✅ Done |
 | 7 | Chat Application | [chat-application](chat-application/) | Per-conversation sequence numbers, idempotent sends, read receipts, cursor sync, multi-device delivery | ✅ Done |
 | 8 | Food Delivery System | [food-delivery-system](food-delivery-system/) | Order state machine, spatial index for partner matching, atomic assignment, coupons, idempotent orders | ✅ Done |
-| 9 | ATM System | [atm-system](atm-system/) | State pattern, cash dispensing (greedy + DP), PIN hashing and lockout, hold/confirm/reverse with the bank | ⏳ Planned |
+| 9 | ATM System | [atm-system](atm-system/) | State pattern, cash dispensing (greedy + DP), PIN hashing and lockout, hold/confirm/reverse with the bank | ✅ Done |
 | 10 | Hotel Management System | [hotel-management-system](hotel-management-system/) | Date-range availability, overbooking control, dynamic pricing, cancellation policies, housekeeping | ⏳ Planned |
 | 11 | Ride-Sharing System | [ride-sharing-system](ride-sharing-system/) | Geospatial matching, sequential driver offers, surge pricing per cell, ride state machine | ⏳ Planned |
 | 12 | Shopping Cart System | [shopping-cart-system](shopping-cart-system/) | Promotion engine, coupon stacking rules, guest-to-user cart merge, optimistic versioning | ⏳ Planned |
