@@ -15,7 +15,7 @@ There is no single "correct" design for any of these problems. Every README stat
 | 3 | Elevator System | [elevator-system](elevator-system/) | LOOK scheduling, ETA dispatch by simulation, fire recall and maintenance modes, lock ordering | ✅ Done |
 | 4 | Splitwise / Expense Sharing System | [splitwise-expense-sharing-system](splitwise-expense-sharing-system/) | Exact money allocation (largest remainder), append-only ledger, greedy vs optimal (bitmask DP) debt simplification | ✅ Done |
 | 5 | Library Management System | [library-management-system](library-management-system/) | Per-ISBN locking, FIFO reservations with holds, fines, inverted-index prefix search | ✅ Done |
-| 6 | Notification System | [notification-system](notification-system/) | Retries with backoff and jitter, circuit breakers and failover, DLQ, token-bucket rate limits, quiet hours, fencing tokens | ⏳ Planned |
+| 6 | Notification System | [notification-system](notification-system/) | Retries with backoff and jitter, circuit breakers and failover, DLQ, token-bucket rate limits, quiet hours, fencing tokens | ✅ Done |
 | 7 | Chat Application | [chat-application](chat-application/) | Per-conversation sequence numbers, idempotent sends, read receipts, cursor sync, multi-device delivery | ⏳ Planned |
 | 8 | Food Delivery System | [food-delivery-system](food-delivery-system/) | Order state machine, spatial index for partner matching, atomic assignment, coupons, idempotent orders | ⏳ Planned |
 | 9 | ATM System | [atm-system](atm-system/) | State pattern, cash dispensing (greedy + DP), PIN hashing and lockout, hold/confirm/reverse with the bank | ⏳ Planned |
