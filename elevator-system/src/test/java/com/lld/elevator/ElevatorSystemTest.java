@@ -65,53 +65,65 @@ class ElevatorSystemTest {
     @Test
     @DisplayName("Serves car calls in sweep order, not press order")
     void servesCarCallsInSweepOrderNotPressOrder() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 5);
         controller.selectFloor(1, 2);
         controller.selectFloor(1, 8);
 
+        // When
         runUntilIdle(controller);
 
+        // Then
         assertThat(recorder.doors(1)).containsExactly(2, 5, 8);
     }
 
     @Test
     @DisplayName("Opposite direction hall call is served on the way back")
     void oppositeDirectionHallCallIsServedOnTheWayBack() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 9);
         controller.step();
         controller.requestElevator(5, Direction.DOWN);
 
+        // When
         runUntilIdle(controller);
 
+        // Then
         assertThat(recorder.doors(1)).containsExactly(9, 5);
     }
 
     @Test
     @DisplayName("Same direction hall call is picked up on the way")
     void sameDirectionHallCallIsPickedUpOnTheWay() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 9);
         controller.step();
         controller.requestElevator(5, Direction.UP);
 
+        // When
         runUntilIdle(controller);
 
+        // Then
         assertThat(recorder.doors(1)).containsExactly(5, 9);
     }
 
     @Test
     @DisplayName("Topmost down call is the turning point")
     void topmostDownCallIsTheTurningPoint() {
+        // Given
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
         controller.requestElevator(7, Direction.DOWN);
 
+        // When
         for (int i = 0; i < 7; i++) {
             controller.step();
         }
 
+        // Then
         assertThat(recorder.doors(1)).containsExactly(7);
         assertThat(car.direction()).isEqualTo(Direction.DOWN);
     }
@@ -119,12 +131,14 @@ class ElevatorSystemTest {
     @Test
     @DisplayName("ETA dispatch beats raw distance")
     void etaDispatchBeatsRawDistance() {
+        // Given
         ElevatorCar a = car(1, 2);
         ElevatorCar b = car(2, 9);
         ElevatorController controller = new ElevatorController(List.of(a, b), new EtaDispatchStrategy());
         controller.selectFloor(1, 10);
         controller.step(); // A now at 3, moving up
 
+        // When / Then
         assertThat(controller.requestElevator(5, Direction.UP).orElseThrow()).isSameAs(a);   // on A's way
         assertThat(controller.requestElevator(2, Direction.DOWN).orElseThrow()).isSameAs(b); // A must go to 10 first
     }
@@ -132,6 +146,7 @@ class ElevatorSystemTest {
     @Test
     @DisplayName("Estimated arrival matches actual arrival")
     void estimatedArrivalMatchesActualArrival() {
+        // Given
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
         controller.selectFloor(1, 7);
@@ -143,31 +158,41 @@ class ElevatorSystemTest {
         int estimate = car.estimateTicksTo(call);
         car.assignHallCall(call);
         int ticks = 0;
+
+        // When
         while (!recorder.doors(1).contains(5)) {
             controller.step();
             ticks++;
         }
 
+        // Then
         assertThat(estimate).isEqualTo(11).isEqualTo(ticks);
     }
 
     @Test
     @DisplayName("Pressing the same hall button twice returns the assigned car")
     void pressingTheSameHallButtonTwiceReturnsTheAssignedCar() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0), car(2, 10)), new RoundRobinStrategy());
+
+        // When
         ElevatorCar first = controller.requestElevator(6, Direction.UP).orElseThrow();
 
+        // Then
         assertThat(controller.requestElevator(6, Direction.UP).orElseThrow()).isSameAs(first);
     }
 
     @Test
     @DisplayName("Hall call at the idle car's floor opens doors immediately")
     void hallCallAtTheIdleCarsFloorOpensDoorsImmediately() {
+        // Given
         ElevatorCar car = car(1, 4);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
 
+        // When
         controller.requestElevator(4, Direction.UP);
 
+        // Then
         assertThat(car.status()).isEqualTo(ElevatorStatus.DOORS_OPEN);
         assertThat(recorder.doors(1)).containsExactly(4);
     }
@@ -175,6 +200,7 @@ class ElevatorSystemTest {
     @Test
     @DisplayName("Hall call at current floor does not hijack a car heading the other way")
     void hallCallAtCurrentFloorDoesNotHijackACarHeadingTheOtherWay() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.selectFloor(1, 5);
         controller.selectFloor(1, 9);
@@ -183,14 +209,18 @@ class ElevatorSystemTest {
         }
 
         controller.requestElevator(5, Direction.DOWN);
+
+        // When
         runUntilIdle(controller);
 
+        // Then
         assertThat(recorder.doors(1)).containsExactly(5, 9, 5);
     }
 
     @Test
     @DisplayName("Passenger choosing the floor being passed is served on the way back")
     void passengerChoosingTheFloorBeingPassedIsServedOnTheWayBack() {
+        // Given
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
         controller.selectFloor(1, 8);
@@ -198,22 +228,28 @@ class ElevatorSystemTest {
         controller.step(); // passing floor 2, moving up
 
         controller.selectFloor(1, 2);
+
+        // When
         runUntilIdle(controller);
 
+        // Then
         assertThat(recorder.doors(1)).containsExactly(8, 2);
     }
 
     @Test
     @DisplayName("Maintenance hands pending hall calls to another car")
     void maintenanceHandsPendingHallCallsToAnotherCar() {
+        // Given
         ElevatorCar a = car(1, 0);
         ElevatorCar b = car(2, 10);
         ElevatorController controller = new ElevatorController(List.of(a, b), new EtaDispatchStrategy());
         assertThat(controller.requestElevator(3, Direction.UP).orElseThrow()).isSameAs(a);
 
+        // When
         controller.takeOutOfService(1);
         runUntilIdle(controller);
 
+        // Then
         assertThat(recorder.doors(2)).containsExactly(3);
         assertThat(recorder.doors(1)).isEmpty();
         assertThatThrownBy(() -> controller.selectFloor(1, 4)).isInstanceOf(IllegalStateException.class);
@@ -222,68 +258,92 @@ class ElevatorSystemTest {
     @Test
     @DisplayName("Calls are queued when no car can take them and served later")
     void callsAreQueuedWhenNoCarCanTakeThemAndServedLater() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
         controller.takeOutOfService(1);
 
+        // When / Then
         assertThat(controller.requestElevator(4, Direction.UP)).isEmpty();
+
+        // When
         controller.step();
+
+        // Then
         assertThat(controller.unassignedCount()).isEqualTo(1);
 
+        // When
         controller.returnToService(1);
         runUntilIdle(controller);
+
+        // Then
         assertThat(recorder.doors(1)).containsExactly(4);
     }
 
     @Test
     @DisplayName("Full car is skipped for hall calls")
     void fullCarIsSkippedForHallCalls() {
+        // Given
         ElevatorCar full = car(1, 5);
         ElevatorCar empty = car(2, 0);
         full.updateLoad(8);
         ElevatorController controller = new ElevatorController(List.of(full, empty), new EtaDispatchStrategy());
 
+        // When / Then
         assertThat(controller.requestElevator(5, Direction.UP).orElseThrow()).isSameAs(empty);
     }
 
     @Test
     @DisplayName("Overload and door sensor keep doors open")
     void overloadAndDoorSensorKeepDoorsOpen() {
+        // Given
         ElevatorCar car = car(1, 0);
         ElevatorController controller = new ElevatorController(List.of(car), new EtaDispatchStrategy());
         controller.selectFloor(1, 0); // doors open here
         car.updateLoad(9);            // one passenger too many
 
+        // When
         for (int i = 0; i < 10; i++) {
             controller.step();
         }
+
+        // Then
         assertThat(car.status()).isEqualTo(ElevatorStatus.DOORS_OPEN);
 
+        // When
         car.updateLoad(-2);
         for (int i = 0; i < 4; i++) {
             car.holdDoorsOpen(); // someone keeps blocking the door
             controller.step();
         }
+
+        // Then
         assertThat(car.status()).isEqualTo(ElevatorStatus.DOORS_OPEN);
 
+        // When
         controller.step();
         controller.step();
+
+        // Then
         assertThat(car.status()).isEqualTo(ElevatorStatus.IDLE);
     }
 
     @Test
     @DisplayName("Fire recall sends every car to the lobby with doors open")
     void fireRecallSendsEveryCarToTheLobbyWithDoorsOpen() {
+        // Given
         ElevatorCar a = car(1, 6);
         ElevatorCar b = car(2, 9);
         ElevatorController controller = new ElevatorController(List.of(a, b), new EtaDispatchStrategy());
         controller.selectFloor(1, 10);
         controller.requestElevator(3, Direction.UP);
 
+        // When
         controller.activateFireRecall(0);
         for (int i = 0; i < 30; i++) {
             controller.step();
         }
 
+        // Then
         assertThat(List.of(a, b)).allSatisfy(car -> {
             assertThat(car.currentFloor()).isZero();
             assertThat(car.status()).isEqualTo(ElevatorStatus.DOORS_OPEN);
@@ -291,17 +351,22 @@ class ElevatorSystemTest {
         assertThatThrownBy(() -> controller.requestElevator(4, Direction.UP)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> controller.selectFloor(1, 4)).isInstanceOf(IllegalStateException.class);
 
+        // When
         controller.clearFireRecall();
         controller.requestElevator(4, Direction.DOWN);
         runUntilIdle(controller);
+
+        // Then
         assertThat(recorder.allFloors()).contains(4);
     }
 
     @Test
     @DisplayName("Rejects invalid input")
     void rejectsInvalidInput() {
+        // Given
         ElevatorController controller = new ElevatorController(List.of(car(1, 0)), new EtaDispatchStrategy());
 
+        // When / Then
         assertThatThrownBy(() -> controller.requestElevator(11, Direction.UP)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.selectFloor(1, -1)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new HallCall(3, Direction.IDLE)).isInstanceOf(IllegalArgumentException.class);
@@ -311,10 +376,12 @@ class ElevatorSystemTest {
     @Test
     @DisplayName("Concurrent button presses while running are all served")
     void concurrentButtonPressesWhileRunningAreAllServed() throws Exception {
+        // Given
         List<ElevatorCar> cars = List.of(car(1, 0), car(2, 5), car(3, 10));
         ElevatorController controller = new ElevatorController(cars, new EtaDispatchStrategy());
         Set<Integer> requested = ConcurrentHashMap.newKeySet();
 
+        // When
         try (ElevatorSimulation ignored = new ElevatorSimulation(controller, Duration.ofMillis(1))) {
             try (ExecutorService people = Executors.newVirtualThreadPerTaskExecutor()) {
                 for (int i = 0; i < 60; i++) {
@@ -337,6 +404,7 @@ class ElevatorSystemTest {
             }
         }
 
+        // Then
         assertThat(controller.isIdle()).isTrue();
         assertThat(recorder.allFloors()).containsAll(requested);
     }

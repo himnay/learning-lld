@@ -92,13 +92,18 @@ class LibraryServiceTest {
     @Test
     @DisplayName("On time return has no fine")
     void onTimeReturnHasNoFine() {
+        // When
         Loan loan = library.checkout(asha.id(), "CC-1");
+
+        // Then
         assertThat(loan.dueOn()).isEqualTo(LocalDate.of(2026, 3, 16));
         assertThat(library.availableCopies(CLEAN_CODE)).isEqualTo(1);
 
+        // When
         clock.advanceDays(14);
         ReturnReceipt receipt = library.returnItem("CC-1");
 
+        // Then
         assertThat(receipt.fine()).isEqualByComparingTo("0");
         assertThat(receipt.heldFor()).isEmpty();
         assertThat(asha.activeLoans()).isZero();
@@ -108,11 +113,14 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Late return is fined after the grace period")
     void lateReturnIsFinedAfterTheGracePeriod() {
+        // Given
         library.checkout(asha.id(), "CC-1");
         clock.advanceDays(19); // 5 days late, 2 days grace
 
+        // When
         ReturnReceipt receipt = library.returnItem("CC-1");
 
+        // Then
         assertThat(receipt.fine()).isEqualByComparingTo("1.50");
         assertThat(asha.fineBalance()).isEqualByComparingTo("1.50");
     }
@@ -120,12 +128,14 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Standard member can borrow at most three books")
     void standardMemberCanBorrowAtMostThreeBooks() {
+        // Given
         library.addBook(Book.lendable("978-0135957059", "The Pragmatic Programmer", "David Thomas", "Software Engineering", 2019, "40.00"));
         library.addCopy("9780135957059", "PP-1", "A2");
         library.checkout(asha.id(), "CC-1");
         library.checkout(asha.id(), "EJ-1");
         library.checkout(asha.id(), "DD-1");
 
+        // When / Then
         assertThatThrownBy(() -> library.checkout(asha.id(), "PP-1"))
                 .isInstanceOf(LibraryException.class).hasMessageContaining("limit of 3");
         assertThat(library.item("PP-1").status()).isEqualTo(ItemStatus.AVAILABLE);
@@ -134,8 +144,10 @@ class LibraryServiceTest {
     @Test
     @DisplayName("A member cannot borrow two copies of the same title")
     void aMemberCannotBorrowTwoCopiesOfTheSameTitle() {
+        // Given
         library.checkout(asha.id(), "CC-1");
 
+        // When / Then
         assertThatThrownBy(() -> library.checkout(asha.id(), "CC-2")).isInstanceOf(LibraryException.class);
         assertThat(asha.activeLoans()).isEqualTo(1);
     }
@@ -143,6 +155,7 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Reference books stay in the library")
     void referenceBooksStayInTheLibrary() {
+        // When / Then
         assertThatThrownBy(() -> library.checkout(asha.id(), "ENC-1")).hasMessageContaining("reference-only");
         assertThatThrownBy(() -> library.reserve(asha.id(), ENCYCLOPEDIA)).isInstanceOf(LibraryException.class);
     }
@@ -150,26 +163,38 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Overdue books and unpaid fines block borrowing")
     void overdueBooksAndUnpaidFinesBlockBorrowing() {
+        // Given
         library.checkout(asha.id(), "CC-1");
+
+        // When
         clock.advanceDays(34); // 20 days late
 
+        // Then
         assertThatThrownBy(() -> library.checkout(asha.id(), "EJ-1")).hasMessageContaining("overdue");
 
         assertThat(library.returnItem("CC-1").fine()).isEqualByComparingTo("9.00"); // (20 - 2) * 0.50
         assertThatThrownBy(() -> library.checkout(asha.id(), "EJ-1")).hasMessageContaining("unpaid fines");
 
+        // When
         library.payFine(asha.id(), new BigDecimal("4.00")); // 5.00 left, which is the limit
+
+        // Then
         assertThat(library.checkout(asha.id(), "EJ-1")).isNotNull();
     }
 
     @Test
     @DisplayName("Due date never passes the end of membership and expired members cannot borrow")
     void dueDateNeverPassesTheEndOfMembershipAndExpiredMembersCannotBorrow() {
+        // Given
         Member dee = library.registerMember("Dee", MembershipTier.STANDARD, LocalDate.of(2026, 3, 10));
 
+        // When / Then
         assertThat(library.checkout(dee.id(), "CC-1").dueOn()).isEqualTo(LocalDate.of(2026, 3, 10));
 
+        // When
         clock.advanceDays(9);
+
+        // Then
         assertThatThrownBy(() -> library.checkout(dee.id(), "EJ-1")).hasMessageContaining("membership has expired");
     }
 
@@ -178,8 +203,10 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Renewal extends from the due date up to the tier limit")
     void renewalExtendsFromTheDueDateUpToTheTierLimit() {
+        // Given
         Loan loan = library.checkout(asha.id(), "CC-1");
 
+        // When / Then
         assertThat(library.renew(asha.id(), loan.id()).dueOn()).isEqualTo(LocalDate.of(2026, 3, 30));
         assertThatThrownBy(() -> library.renew(asha.id(), loan.id())).hasMessageContaining("Renewal limit");
         assertThatThrownBy(() -> library.renew(bilal.id(), loan.id())).hasMessageContaining("another member");
@@ -188,12 +215,18 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Renewal is refused while someone is waiting or the loan is overdue")
     void renewalIsRefusedWhileSomeoneIsWaitingOrTheLoanIsOverdue() {
+        // Given
         Loan chensLoan = library.checkout(chen.id(), "EJ-1");
         library.reserve(bilal.id(), EFFECTIVE_JAVA);
+
+        // When / Then
         assertThatThrownBy(() -> library.renew(chen.id(), chensLoan.id())).hasMessageContaining("waiting");
 
+        // When
         Loan ashasLoan = library.checkout(asha.id(), "DD-1");
         clock.advanceDays(15);
+
+        // Then
         assertThatThrownBy(() -> library.renew(asha.id(), ashasLoan.id())).hasMessageContaining("overdue");
     }
 
@@ -202,19 +235,29 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Returned copy is held for the first member in line")
     void returnedCopyIsHeldForTheFirstMemberInLine() {
+        // Given
         library.checkout(asha.id(), "EJ-1");
         Reservation bilals = library.reserve(bilal.id(), EFFECTIVE_JAVA);
+
+        // When
         Reservation chens = library.reserve(chen.id(), EFFECTIVE_JAVA);
+
+        // Then
         assertThat(library.queuePosition(chens.id())).isEqualTo(2);
 
+        // When
         ReturnReceipt receipt = library.returnItem("EJ-1");
 
+        // Then
         assertThat(receipt.heldFor()).contains(bilals);
         assertThat(library.item("EJ-1").status()).isEqualTo(ItemStatus.ON_HOLD);
         assertThat(events).contains("ready:" + bilal.id() + ":EJ-1");
         assertThatThrownBy(() -> library.checkout(chen.id(), "EJ-1")).hasMessageContaining("another member");
 
+        // When
         library.checkout(bilal.id(), "EJ-1");
+
+        // Then
         assertThat(bilals.status()).isEqualTo(Reservation.Status.FULFILLED);
         assertThat(library.queuePosition(chens.id())).isEqualTo(1);
     }
@@ -222,15 +265,22 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Uncollected hold expires and passes to the next member")
     void uncollectedHoldExpiresAndPassesToTheNextMember() {
+        // Given
         library.checkout(asha.id(), "EJ-1");
         Reservation bilals = library.reserve(bilal.id(), EFFECTIVE_JAVA);
         Reservation chens = library.reserve(chen.id(), EFFECTIVE_JAVA);
         library.returnItem("EJ-1"); // Bilal may collect until 2026-03-05
 
+        // When
         clock.advanceDays(3);
+
+        // Then
         assertThat(library.processExpiredHolds()).isZero();
 
+        // When
         clock.advanceDays(1);
+
+        // Then
         assertThat(library.processExpiredHolds()).isEqualTo(1);
         assertThat(bilals.status()).isEqualTo(Reservation.Status.EXPIRED);
         assertThat(chens.status()).isEqualTo(Reservation.Status.READY);
@@ -240,14 +290,19 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Cancelling a ready hold passes the copy on")
     void cancellingAReadyHoldPassesTheCopyOn() {
+        // Given
         library.checkout(asha.id(), "EJ-1");
         Reservation bilals = library.reserve(bilal.id(), EFFECTIVE_JAVA);
         Reservation chens = library.reserve(chen.id(), EFFECTIVE_JAVA);
         library.returnItem("EJ-1");
 
+        // When / Then
         assertThatThrownBy(() -> library.cancelReservation(chen.id(), bilals.id())).hasMessageContaining("another member");
+
+        // When
         library.cancelReservation(bilal.id(), bilals.id());
 
+        // Then
         assertThat(chens.status()).isEqualTo(Reservation.Status.READY);
         assertThat(chens.heldBarcode()).isEqualTo("EJ-1");
         assertThatThrownBy(() -> library.cancelReservation(bilal.id(), bilals.id())).hasMessageContaining("already");
@@ -256,22 +311,33 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Reserving is only for books that are not on the shelf")
     void reservingIsOnlyForBooksThatAreNotOnTheShelf() {
+        // When / Then
         assertThatThrownBy(() -> library.reserve(asha.id(), CLEAN_CODE)).hasMessageContaining("on the shelf");
 
+        // When
         library.checkout(asha.id(), "EJ-1");
+
+        // Then
         assertThatThrownBy(() -> library.reserve(asha.id(), EFFECTIVE_JAVA)).hasMessageContaining("already have");
+
+        // When
         library.reserve(bilal.id(), EFFECTIVE_JAVA);
+
+        // Then
         assertThatThrownBy(() -> library.reserve(bilal.id(), EFFECTIVE_JAVA)).hasMessageContaining("already reserved");
     }
 
     @Test
     @DisplayName("New copy goes straight to the waiting member")
     void newCopyGoesStraightToTheWaitingMember() {
+        // Given
         library.checkout(asha.id(), "EJ-1");
         Reservation bilals = library.reserve(bilal.id(), EFFECTIVE_JAVA);
 
+        // When
         library.addCopy(EFFECTIVE_JAVA, "EJ-2", "B2");
 
+        // Then
         assertThat(bilals.heldBarcode()).isEqualTo("EJ-2");
         assertThat(library.availableCopies(EFFECTIVE_JAVA)).isZero();
     }
@@ -279,13 +345,16 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Suspended members are skipped in the queue")
     void suspendedMembersAreSkippedInTheQueue() {
+        // Given
         library.checkout(asha.id(), "EJ-1");
         Reservation bilals = library.reserve(bilal.id(), EFFECTIVE_JAVA);
         Reservation chens = library.reserve(chen.id(), EFFECTIVE_JAVA);
         library.suspendMember(bilal.id());
 
+        // When
         library.returnItem("EJ-1");
 
+        // Then
         assertThat(bilals.status()).isEqualTo(Reservation.Status.CANCELLED);
         assertThat(chens.status()).isEqualTo(Reservation.Status.READY);
     }
@@ -293,14 +362,17 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Holder may take another copy and the held one is released")
     void holderMayTakeAnotherCopyAndTheHeldOneIsReleased() {
+        // Given
         library.checkout(asha.id(), "CC-1");
         library.checkout(chen.id(), "CC-2");
         Reservation bilals = library.reserve(bilal.id(), CLEAN_CODE);
         library.returnItem("CC-1"); // held for Bilal
         library.returnItem("CC-2"); // nobody else waiting: back on the shelf
 
+        // When
         library.checkout(bilal.id(), "CC-2");
 
+        // Then
         assertThat(bilals.status()).isEqualTo(Reservation.Status.FULFILLED);
         assertThat(library.item("CC-1").status()).isEqualTo(ItemStatus.AVAILABLE);
         assertThat(library.availableCopies(CLEAN_CODE)).isEqualTo(1);
@@ -311,9 +383,13 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Lost book costs replacement plus fine and is refunded if found")
     void lostBookCostsReplacementPlusFineAndIsRefundedIfFound() {
+        // Given
         library.checkout(asha.id(), "DD-1");
+
+        // When
         clock.advanceDays(18); // 4 days late: (4 - 2) * 0.50 = 1.00
 
+        // Then
         assertThat(library.reportLost("DD-1")).isEqualByComparingTo("51.00");
         assertThat(asha.activeLoans()).isZero();
         assertThat(library.item("DD-1").status()).isEqualTo(ItemStatus.LOST);
@@ -327,16 +403,23 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Copy lost from the hold shelf keeps the member first in line")
     void copyLostFromTheHoldShelfKeepsTheMemberFirstInLine() {
+        // Given
         library.checkout(asha.id(), "CC-1");
         library.checkout(chen.id(), "CC-2");
         Reservation bilals = library.reserve(bilal.id(), CLEAN_CODE);
+
+        // When
         library.returnItem("CC-1");
 
+        // Then
         assertThat(library.reportLost("CC-1")).isEqualByComparingTo("0");
         assertThat(bilals.status()).isEqualTo(Reservation.Status.WAITING);
         assertThat(library.queuePosition(bilals.id())).isEqualTo(1);
 
+        // When
         library.returnItem("CC-2");
+
+        // Then
         assertThat(bilals.heldBarcode()).isEqualTo("CC-2");
     }
 
@@ -345,12 +428,19 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Reminders before and after the due date")
     void remindersBeforeAndAfterTheDueDate() {
+        // Given
         library.checkout(asha.id(), "CC-1"); // due 2026-03-16
 
+        // When
         clock.advanceDays(13);
+
+        // Then
         assertThat(library.sendDueSoonReminders(2)).isEqualTo(1);
 
+        // When
         clock.advanceDays(4);
+
+        // Then
         assertThat(library.sendOverdueReminders()).isEqualTo(1);
         assertThat(events).contains("due-soon:" + asha.id(), "overdue:" + asha.id() + ":3");
     }
@@ -360,11 +450,13 @@ class LibraryServiceTest {
     @Test
     @DisplayName("Only one member gets the last copy")
     void onlyOneMemberGetsTheLastCopy() throws Exception {
+        // Given
         List<Member> crowd = IntStream.range(0, 50)
                 .mapToObj(i -> library.registerMember("m" + i, MembershipTier.STANDARD, EXPIRY)).toList();
         CountDownLatch start = new CountDownLatch(1);
         AtomicInteger wins = new AtomicInteger();
 
+        // When
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (Member member : crowd) {
                 pool.submit(() -> {
@@ -381,12 +473,14 @@ class LibraryServiceTest {
             start.countDown();
         }
 
+        // Then
         assertThat(wins).hasValue(1);
     }
 
     @Test
     @DisplayName("Borrowing limit holds when one member borrows many titles at once")
     void borrowingLimitHoldsWhenOneMemberBorrowsManyTitlesAtOnce() throws Exception {
+        // Given
         for (int i = 0; i < 10; i++) {
             library.addBook(Book.lendable("10000000000" + i, "Title " + i, "Author", "Misc", 2020, "10.00"));
             library.addCopy("10000000000" + i, "T" + i, "Z");
@@ -394,6 +488,7 @@ class LibraryServiceTest {
         CountDownLatch start = new CountDownLatch(1);
         AtomicInteger wins = new AtomicInteger();
 
+        // When
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 10; i++) {
                 String barcode = "T" + i;
@@ -411,6 +506,7 @@ class LibraryServiceTest {
             start.countDown();
         }
 
+        // Then
         assertThat(wins).hasValue(3);
         assertThat(asha.activeLoans()).isEqualTo(3);
         assertThat(library.loansOf(asha.id())).hasSize(3);

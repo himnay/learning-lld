@@ -28,7 +28,10 @@ class ComponentsTest {
     @Test
     @DisplayName("Snowflake ids keep increasing when the clock stands still or jumps back")
     void snowflakeIdsKeepIncreasingWhenTheClockStandsStillOrJumpsBack() {
+        // Given
         SnowflakeIdGenerator ids = new SnowflakeIdGenerator(7, clock);
+
+        // When
         long first = ids.nextId();
         long previous = first;
         for (int i = 0; i < 10_000; i++) { // more than 4,096 ids in one frozen millisecond
@@ -37,6 +40,8 @@ class ComponentsTest {
             previous = next;
         }
         clock.advance(Duration.ofSeconds(-5)); // NTP correction moves the clock back
+
+        // Then
         assertThat(ids.nextId()).isGreaterThan(previous);
 
         assertThat(SnowflakeIdGenerator.instantOf(first)).isEqualTo(Instant.parse("2026-06-01T09:00:00Z"));
@@ -47,8 +52,11 @@ class ComponentsTest {
     @Test
     @DisplayName("Snowflake ids are unique across threads")
     void snowflakeIdsAreUniqueAcrossThreads() {
+        // Given
         SnowflakeIdGenerator ids = new SnowflakeIdGenerator(1, clock);
         Set<Long> seen = ConcurrentHashMap.newKeySet();
+
+        // When
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int t = 0; t < 8; t++) {
                 pool.submit(() -> {
@@ -58,12 +66,15 @@ class ComponentsTest {
                 });
             }
         }
+
+        // Then
         assertThat(seen).hasSize(40_000);
     }
 
     @Test
     @DisplayName("Client reorders late events, fills gaps and drops duplicates")
     void clientReordersLateEventsFillsGapsAndDropsDuplicates() {
+        // Given
         ChatService chat = new ChatService(clock, new SnowflakeIdGenerator(1, clock), OfflineNotifier.none(),
                 ChatSettings.defaults());
         String alice = chat.registerUser("Alice").id();
@@ -76,10 +87,13 @@ class ComponentsTest {
         List<ConversationEvent> log = chat.eventsAfter(bob, dm, 0, 10); // seq 1..5
 
         ChatClient client = new ChatClient(chat, bob, bobPhone);
+
+        // When
         client.push(log.get(4)); // seq 5 arrives first: seq 3 and 4 are missing
         client.push(log.get(2)); // seq 3 arrives late
         client.push(log.get(3)); // seq 4 arrives late
 
+        // Then
         assertThat(client.texts(dm)).containsExactly("one", "two", "three");
         assertThat(client.gapsFilled()).isEqualTo(1);
         assertThat(client.duplicatesIgnored()).isEqualTo(2);

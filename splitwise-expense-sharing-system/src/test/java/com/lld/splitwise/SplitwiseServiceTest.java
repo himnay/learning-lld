@@ -53,8 +53,10 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Equal expense makes everyone else owe the payer")
     void equalExpenseMakesEveryoneElseOweThePayer() {
+        // When
         equal("k1", a, "90", a, b, c);
 
+        // Then
         assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("30"));
         assertThat(service.amountOwed(trip.id(), c, a)).isEqualTo(Money.of("30"));
         Map<String, Money> net = service.netBalances(trip.id());
@@ -65,8 +67,10 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Payer does not have to be a participant")
     void payerDoesNotHaveToBeAParticipant() {
+        // When
         equal("k1", a, "50", b, c);
 
+        // Then
         assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("25"));
         assertThat(service.netBalances(trip.id())).containsEntry(a, Money.of("50"));
     }
@@ -74,9 +78,13 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Opposing debts between two people are netted")
     void opposingDebtsBetweenTwoPeopleAreNetted() {
+        // Given
         equal("k1", a, "60", a, b);  // b owes a 30
+
+        // When
         equal("k2", b, "100", a, b); // a owes b 50
 
+        // Then
         assertThat(service.amountOwed(trip.id(), a, b)).isEqualTo(Money.of("20"));
         assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("-20"));
         assertThat(service.pairwiseDebts(trip.id())).containsExactly(new Transaction(a, b, Money.of("20")));
@@ -85,8 +93,10 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Outsiders cannot pay or participate")
     void outsidersCannotPayOrParticipate() {
+        // Given
         String outsider = service.registerUser("Dev", "dev@example.com").id();
 
+        // When / Then
         assertThatThrownBy(() -> equal("k1", outsider, "10", a, b)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> equal("k2", a, "10", a, outsider)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.registerUser("Asha 2", " ASHA@example.com"))
@@ -96,9 +106,13 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Retried request does not create a second expense")
     void retriedRequestDoesNotCreateASecondExpense() {
+        // Given
         Expense first = equal("save-click-1", a, "90", a, b, c);
+
+        // When
         Expense retry = equal("save-click-1", a, "90", a, b, c);
 
+        // Then
         assertThat(retry).isSameAs(first);
         assertThat(service.ledger(trip.id())).hasSize(1);
         assertThatThrownBy(() -> equal("save-click-1", a, "120", a, b, c))
@@ -108,10 +122,13 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Delete appends a reversal and restores balances")
     void deleteAppendsAReversalAndRestoresBalances() {
+        // Given
         Expense dinner = equal("k1", a, "90", a, b, c);
 
+        // When
         Expense reversal = service.deleteExpense(trip.id(), dinner.id());
 
+        // Then
         assertThat(reversal.kind()).isEqualTo(ExpenseKind.REVERSAL);
         assertThat(reversal.reversalOf()).isEqualTo(dinner.id());
         assertThat(service.netBalances(trip.id())).isEmpty();
@@ -124,9 +141,13 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Settle up reduces debt and rejects overpayment")
     void settleUpReducesDebtAndRejectsOverpayment() {
+        // Given
         equal("k1", a, "90", a, b, c); // b owes a 30
 
+        // When
         service.settleUp("pay-1", trip.id(), b, a, Money.of("10"));
+
+        // Then
         assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("20"));
 
         assertThatThrownBy(() -> service.settleUp("pay-2", trip.id(), b, a, Money.of("25")))
@@ -134,7 +155,10 @@ class SplitwiseServiceTest {
         assertThatThrownBy(() -> service.settleUp("pay-3", trip.id(), a, b, Money.of("1")))
                 .isInstanceOf(IllegalStateException.class);
 
+        // When
         service.settleUp("pay-4", trip.id(), b, a, Money.of("20"));
+
+        // Then
         assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.ZERO);
         assertThat(service.verifyLedger(trip.id())).isTrue();
     }
@@ -142,17 +166,23 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Member with an open balance cannot leave")
     void memberWithAnOpenBalanceCannotLeave() {
+        // Given
         equal("k1", a, "90", a, b, c);
 
+        // When / Then
         assertThatThrownBy(() -> service.removeMember(trip.id(), b)).isInstanceOf(IllegalStateException.class);
 
+        // When
         service.settleUp("pay", trip.id(), b, a, Money.of("30"));
+
+        // Then
         assertThat(service.removeMember(trip.id(), b).memberIds()).doesNotContain(b);
     }
 
     @Test
     @DisplayName("Suggested settlements use the fewest payments")
     void suggestedSettlementsUseTheFewestPayments() {
+        // Given
         String d = service.registerUser("Dee", "dee@example.com").id();
         String e = service.registerUser("Eli", "eli@example.com").id();
         service.addMember(trip.id(), d);
@@ -161,8 +191,10 @@ class SplitwiseServiceTest {
         service.addExpense(exact("k2", b, "9", d, "9"));     // D owes B 9
         service.addExpense(exact("k3", c, "8", d, "8"));     // D owes C 8
 
+        // When
         List<Transaction> plan = service.suggestedSettlements(trip.id());
 
+        // Then
         assertThat(plan).hasSize(3);
         DebtSimplifierTest.assertSettles(service.netBalances(trip.id()), plan);
     }
@@ -170,6 +202,7 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Concurrent expenses keep balances exact")
     void concurrentExpensesKeepBalancesExact() throws InterruptedException {
+        // When
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 1_000; i++) {
                 String key = "k" + i;
@@ -177,6 +210,7 @@ class SplitwiseServiceTest {
             }
         }
 
+        // Then
         assertThat(service.ledger(trip.id())).hasSize(1_000);
         assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("1000"));
         assertThat(service.amountOwed(trip.id(), c, a)).isEqualTo(Money.of("1000"));
@@ -186,6 +220,7 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Listeners see each new entry exactly once")
     void listenersSeeEachNewEntryExactlyOnce() {
+        // Given
         AtomicInteger events = new AtomicInteger();
         service.addListener(entry -> events.incrementAndGet());
         service.addListener(entry -> {
@@ -193,8 +228,11 @@ class SplitwiseServiceTest {
         });
 
         equal("k1", a, "90", a, b, c);
+
+        // When
         equal("k1", a, "90", a, b, c);
 
+        // Then
         assertThat(events.get()).isEqualTo(1);
     }
 
@@ -206,10 +244,14 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Overall balance sums every group")
     void overallBalanceSumsEveryGroup() {
+        // Given
         Group flat = service.createGroup("Flat", List.of(a, b));
+
+        // When
         equal("k1", a, "90", a, b, c);                       // trip: a is owed 60
         service.addExpense(ExpenseRequest.equal("k2", flat.id(), "rent", b, Money.of("100"), List.of(a, b))); // flat: a owes 50
 
+        // Then
         assertThat(service.overallBalance(a)).isEqualTo(Money.of("10"));
         assertThat(service.overallBalance(b)).isEqualTo(Money.of("20"));
     }
@@ -217,7 +259,10 @@ class SplitwiseServiceTest {
     @Test
     @DisplayName("Registered users have normalised emails")
     void registeredUsersHaveNormalisedEmails() {
+        // When
         User user = service.registerUser("Zed", "  Zed@Example.COM ");
+
+        // Then
         assertThat(user.email()).isEqualTo("zed@example.com");
     }
 }

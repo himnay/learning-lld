@@ -23,15 +23,18 @@ class DebtSimplifierTest {
     @Test
     @DisplayName("Optimal finds fewer payments than greedy on a known case")
     void optimalFindsFewerPaymentsThanGreedyOnAKnownCase() {
+        // Given
         // {A:+10, E:-10} and {B:+9, C:+8, D:-17} are independent zero-sum groups: 1 + 2 = 3 payments.
         // Greedy pairs the largest creditor with the largest debtor (A with D) and needs 4.
         Map<String, Money> balances = Map.of(
                 "A", Money.of("10"), "B", Money.of("9"), "C", Money.of("8"),
                 "D", Money.of("-17"), "E", Money.of("-10"));
 
+        // When
         List<Transaction> greedyPlan = greedy.simplify(balances);
         List<Transaction> optimalPlan = optimal.simplify(balances);
 
+        // Then
         assertThat(greedyPlan).hasSize(4);
         assertThat(optimalPlan).hasSize(3);
         assertSettles(balances, greedyPlan);
@@ -41,7 +44,10 @@ class DebtSimplifierTest {
     @Test
     @DisplayName("Random balances always settle and optimal is never worse")
     void randomBalancesAlwaysSettleAndOptimalIsNeverWorse() {
+        // Given
         Random random = new Random(42);
+
+        // When / Then
         for (int round = 0; round < 300; round++) {
             int people = 2 + random.nextInt(9);
             Map<String, Money> balances = new LinkedHashMap<>();
@@ -67,16 +73,19 @@ class DebtSimplifierTest {
     @Test
     @DisplayName("Falls back to greedy above the size limit")
     void fallsBackToGreedyAboveTheSizeLimit() {
+        // Given
         Map<String, Money> balances = Map.of(
                 "A", Money.of("10"), "B", Money.of("9"), "C", Money.of("8"),
                 "D", Money.of("-17"), "E", Money.of("-10"));
 
+        // When / Then
         assertThat(new OptimalDebtSimplifier(3).simplify(balances)).hasSize(4);
     }
 
     @Test
     @DisplayName("Nothing to settle means no payments")
     void nothingToSettleMeansNoPayments() {
+        // When / Then
         assertThat(optimal.simplify(Map.of("A", Money.ZERO))).isEmpty();
         assertThat(greedy.simplify(Map.of())).isEmpty();
     }

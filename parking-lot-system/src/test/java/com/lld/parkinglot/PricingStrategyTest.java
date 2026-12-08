@@ -21,6 +21,7 @@ class PricingStrategyTest {
     @Test
     @DisplayName("Stays within grace period are free")
     void staysWithinGracePeriodAreFree() {
+        // When / Then
         assertThat(hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.plus(Duration.ofMinutes(10))))
                 .isEqualByComparingTo("0.00");
     }
@@ -28,6 +29,7 @@ class PricingStrategyTest {
     @Test
     @DisplayName("Charges every started hour")
     void chargesEveryStartedHour() {
+        // When / Then
         assertThat(hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.plus(Duration.ofMinutes(61))))
                 .isEqualByComparingTo("40.00");
         assertThat(hourly.calculateFee(VehicleType.TRUCK, ENTRY, ENTRY.plus(Duration.ofMinutes(150))))
@@ -37,6 +39,7 @@ class PricingStrategyTest {
     @Test
     @DisplayName("Applies the daily cap per 24-hour block")
     void appliesDailyCapPerTwentyFourHourBlock() {
+        // When / Then
         // 26 billable hours = one capped day (10h) + 2h = 12h * 20.00
         assertThat(hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.plus(Duration.ofHours(26))))
                 .isEqualByComparingTo("240.00");
@@ -45,10 +48,12 @@ class PricingStrategyTest {
     @Test
     @DisplayName("Surge decorator multiplies base fee")
     void surgeDecoratorMultipliesBaseFee() {
+        // Given
         PricingStrategy busy = new SurgePricingDecorator(hourly, () -> 0.95);
         PricingStrategy quiet = new SurgePricingDecorator(hourly, () -> 0.10);
         Instant exit = ENTRY.plus(Duration.ofMinutes(150));
 
+        // When / Then
         assertThat(busy.calculateFee(VehicleType.CAR, ENTRY, exit)).isEqualByComparingTo("90.00");
         assertThat(quiet.calculateFee(VehicleType.CAR, ENTRY, exit)).isEqualByComparingTo("60.00");
         assertThat(SurgePricingDecorator.multiplierFor(0.75)).isEqualByComparingTo("1.25");
@@ -57,6 +62,7 @@ class PricingStrategyTest {
     @Test
     @DisplayName("Rejects exit before entry")
     void rejectsExitBeforeEntry() {
+        // When / Then
         assertThatThrownBy(() -> hourly.calculateFee(VehicleType.CAR, ENTRY, ENTRY.minusSeconds(1)))
                 .isInstanceOf(IllegalArgumentException.class);
     }

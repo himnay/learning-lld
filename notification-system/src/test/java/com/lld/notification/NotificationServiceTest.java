@@ -126,11 +126,16 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Fans out to every channel and every device")
     void fansOutToEveryChannelAndEveryDevice() {
+        // When
         Notification notification = service.send(shipped("k1").via(Channel.EMAIL, Channel.SMS, Channel.PUSH).build());
+
+        // Then
         assertThat(notification.deliveries()).hasSize(4);
 
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(notification.statusCounts()).containsEntry(DeliveryStatus.SENT, 4L);
         assertThat(email.sent()).singleElement().satisfies(sent -> {
             assertThat(sent.message().subject()).isEqualTo("Order 42 shipped");
@@ -143,24 +148,31 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Bulk sends are personalised from profile attributes")
     void bulkSendsArePersonalisedFromProfileAttributes() {
+        // Given
         asha.setAttribute("firstName", "Asha");
         users.register(new UserProfile("u2", "bilal@example.com", null, Locale.ENGLISH, ZoneOffset.UTC))
                 .setAttribute("firstName", "Bilal");
 
         service.send(NotificationRequest.builder("k1", Category.TRANSACTIONAL, "welcome").to("u1", "u2").via(Channel.EMAIL).build());
+
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(email.sent()).extracting(sent -> sent.message().body()).containsExactly("Hi Asha!", "Hi Bilal!");
     }
 
     @Test
     @DisplayName("Preferences are respected but security messages cannot be turned off")
     void preferencesAreRespectedButSecurityMessagesCannotBeTurnedOff() {
+        // Given
         asha.setPreference(Category.TRANSACTIONAL, Channel.SMS, false);
 
+        // When
         Notification shipped = service.send(shipped("k1").via(Channel.EMAIL, Channel.SMS).build());
         Notification promo = service.send(promo("k2").via(Channel.EMAIL).build());
 
+        // Then
         assertThat(on(shipped, Channel.SMS).status()).isEqualTo(DeliveryStatus.SUPPRESSED);
         assertThat(on(shipped, Channel.EMAIL).status()).isEqualTo(DeliveryStatus.QUEUED);
         assertThat(only(promo).lastError()).isEqualTo("user opted out"); // marketing is opt-in
@@ -171,10 +183,14 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Retried request is sent only once")
     void retriedRequestIsSentOnlyOnce() {
+        // Given
         Notification first = service.send(shipped("k1").via(Channel.EMAIL).build());
+
+        // When
         Notification retry = service.send(shipped("k1").via(Channel.EMAIL).build());
         service.dispatchDue();
 
+        // Then
         assertThat(retry).isSameAs(first);
         assertThat(email.sent()).hasSize(1);
         assertThatThrownBy(() -> service.send(shipped("k1").via(Channel.SMS).build()))
@@ -184,13 +200,20 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Bulk send suppresses unknown users and missing addresses but sends the rest")
     void bulkSendSuppressesUnknownUsersAndMissingAddressesButSendsTheRest() {
+        // Given
         users.register(new UserProfile("u3", null, null, Locale.ENGLISH, ZoneOffset.UTC));
 
+        // When
         Notification notification = service.send(shipped("k1").to("u3", "ghost").via(Channel.EMAIL).build());
 
+        // Then
         assertThat(notification.deliveries()).extracting(Delivery::lastError)
                 .containsExactly(null, "no EMAIL address", "unknown user");
+
+        // When
         service.dispatchDue();
+
+        // Then
         assertThat(notification.statusCounts())
                 .containsEntry(DeliveryStatus.SENT, 1L).containsEntry(DeliveryStatus.SUPPRESSED, 2L);
     }
@@ -198,14 +221,20 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Bad templates are rejected up front and the key stays usable")
     void badTemplatesAreRejectedUpFrontAndTheKeyStaysUsable() {
+        // Given
         NotificationRequest missingName = NotificationRequest.builder("k1", Category.TRANSACTIONAL, "order-shipped")
                 .to("u1").via(Channel.EMAIL).var("orderId", "1").build();
+
+        // When / Then
         assertThatThrownBy(() -> service.send(missingName)).hasMessageContaining("'name'");
         assertThatThrownBy(() -> service.send(NotificationRequest.builder("k2", Category.TRANSACTIONAL, "no-such-template")
                 .to("u1").via(Channel.EMAIL).build())).hasMessageContaining("No template");
 
+        // When
         Notification fixed = service.send(NotificationRequest.builder("k1", Category.TRANSACTIONAL, "order-shipped")
                 .to("u1").via(Channel.EMAIL).var("orderId", "1").var("name", "Asha").build());
+
+        // Then
         assertThat(fixed.deliveries()).hasSize(1);
     }
 
@@ -214,22 +243,35 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Transient failures are retried with exponential backoff")
     void transientFailuresAreRetriedWithExponentialBackoff() {
+        // Given
         email.thenReturn(new SendResult.TransientFailure("timeout"), new SendResult.TransientFailure("timeout"));
         Delivery delivery = only(service.send(shipped("k1").via(Channel.EMAIL).build()));
 
+        // When
         service.dispatchDue();
+
+        // Then
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.QUEUED);
         assertThat(delivery.readyAt()).isEqualTo(clock.instant().plusSeconds(1));
 
+        // When
         clock.advance(Duration.ofSeconds(1));
         service.dispatchDue();
+
+        // Then
         assertThat(delivery.readyAt()).isEqualTo(clock.instant().plusSeconds(2));
 
+        // When
         clock.advance(Duration.ofSeconds(1));
+
+        // Then
         assertThat(service.dispatchDue()).isZero(); // not due yet
 
+        // When
         clock.advance(Duration.ofSeconds(1));
         service.dispatchDue();
+
+        // Then
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(delivery.attempts()).isEqualTo(3);
         assertThat(email.sent()).hasSize(1);
@@ -238,6 +280,7 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Exhausted retries go to the dead-letter queue and can be redriven")
     void exhaustedRetriesGoToTheDeadLetterQueueAndCanBeRedriven() {
+        // Given
         email.setDown(true);
         Delivery delivery = only(service.send(shipped("k1").via(Channel.EMAIL).build()));
 
@@ -245,17 +288,22 @@ class NotificationServiceTest {
         clock.advance(Duration.ofSeconds(1));
         service.dispatchDue();
         clock.advance(Duration.ofSeconds(2));
+
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.DEAD_LETTERED);
         assertThat(service.deadLetters()).containsExactly(delivery);
         assertThat(router.breakerState("email-primary")).isEqualTo(CircuitBreaker.State.OPEN);
 
+        // When
         email.setDown(false);
         clock.advance(Duration.ofMinutes(1)); // breaker lets one trial through
         service.redrive(delivery.id());
         service.dispatchDue();
 
+        // Then
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(service.deadLetters()).isEmpty();
         assertThat(router.breakerState("email-primary")).isEqualTo(CircuitBreaker.State.CLOSED);
@@ -264,11 +312,14 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Permanent failures are not retried and dead device tokens are removed")
     void permanentFailuresAreNotRetriedAndDeadDeviceTokensAreRemoved() {
+        // Given
         push.thenReturn(new SendResult.PermanentFailure("unregistered device", true));
         Notification notification = service.send(shipped("k1").via(Channel.PUSH).build());
 
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(notification.statusCounts())
                 .containsEntry(DeliveryStatus.FAILED, 1L).containsEntry(DeliveryStatus.SENT, 1L);
         assertThat(asha.deviceTokens()).containsExactly("tok-tablet");
@@ -278,13 +329,16 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Fails over to the backup provider and stops calling the broken one")
     void failsOverToTheBackupProviderAndStopsCallingTheBrokenOne() {
+        // Given
         smsPrimary.setDown(true);
         for (int i = 0; i < 5; i++) {
             service.send(otp("otp-" + i, "10000" + i));
         }
 
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(smsBackup.sent()).hasSize(5);
         assertThat(smsPrimary.calls()).isEqualTo(3);
         assertThat(router.breakerState("sms-primary")).isEqualTo(CircuitBreaker.State.OPEN);
@@ -293,6 +347,7 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Worker crash after the provider accepted is recovered without a second message")
     void workerCrashAfterTheProviderAcceptedIsRecoveredWithoutASecondMessage() {
+        // Given
         FakeProvider realEmail = new FakeProvider("email-host", Channel.EMAIL);
         NotificationProvider crashesOnce = new NotificationProvider() {
             private boolean crashed;
@@ -320,14 +375,21 @@ class NotificationServiceTest {
         NotificationService crashy = newService(new ChannelRouter(clock, 3, Duration.ofMinutes(1)).register(crashesOnce));
         Delivery delivery = only(crashy.send(shipped("k1").via(Channel.EMAIL).build()));
 
+        // When / Then
         assertThatThrownBy(crashy::dispatchDue).isInstanceOf(SimulatedCrash.class);
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.SENDING);
         assertThat(crashy.requeueStuck(Duration.ofMinutes(5))).isZero();
 
+        // When
         clock.advance(Duration.ofMinutes(6));
+
+        // Then
         assertThat(crashy.requeueStuck(Duration.ofMinutes(5))).isEqualTo(1);
+
+        // When
         crashy.dispatchDue();
 
+        // Then
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(realEmail.sent()).hasSize(1); // provider de-duplicated on the delivery id
         assertThat(realEmail.calls()).isEqualTo(2);
@@ -338,32 +400,43 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Rate limit defers NORMAL, suppresses LOW and never delays CRITICAL messages")
     void rateLimitDefersNormalMessagesSuppressesLowOnesAndNeverDelaysCritical() {
+        // Given
         Notification first = service.send(shipped("k1").via(Channel.SMS).priority(Priority.NORMAL).build());
         Notification second = service.send(shipped("k2").via(Channel.SMS).priority(Priority.NORMAL).build());
         Notification third = service.send(shipped("k3").via(Channel.SMS).priority(Priority.NORMAL).build());
         Notification code = service.send(otp("k4", "123456"));
+
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(only(first).status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(only(second).status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(only(code).status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(only(third).status()).isEqualTo(DeliveryStatus.QUEUED);
         assertThat(only(third).readyAt()).isEqualTo(clock.instant().plus(Duration.ofMinutes(30)));
 
+        // When
         asha.setPreference(Category.MARKETING, Channel.SMS, true);
         Notification promo = service.send(promo("k5").via(Channel.SMS).build());
         service.dispatchDue();
+
+        // Then
         assertThat(only(promo).status()).isEqualTo(DeliveryStatus.SUPPRESSED);
         assertThat(only(promo).lastError()).isEqualTo("rate limited");
 
+        // When
         clock.advance(Duration.ofMinutes(30));
         service.dispatchDue();
+
+        // Then
         assertThat(only(third).status()).isEqualTo(DeliveryStatus.SENT);
     }
 
     @Test
     @DisplayName("Quiet hours hold interruptive messages until morning but not codes")
     void quietHoursHoldInterruptiveMessagesUntilMorningButNotCodes() {
+        // Given
         UserProfile bilal = users.register(new UserProfile("u2", "bilal@example.com", "+15550000002",
                 Locale.ENGLISH, ZoneId.of("America/New_York")));
         bilal.setQuietHours(new QuietHours(LocalTime.of(22, 0), LocalTime.of(7, 0)));
@@ -375,31 +448,44 @@ class NotificationServiceTest {
         Notification code = service.send(NotificationRequest.builder("k3", Category.SECURITY, "otp")
                 .to("u2").via(Channel.SMS).var("code", "424242").priority(Priority.CRITICAL).build());
 
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(only(code).status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(only(shippedEmail).status()).isEqualTo(DeliveryStatus.SENT); // email does not buzz
         assertThat(only(shippedSms).status()).isEqualTo(DeliveryStatus.QUEUED);
         assertThat(only(shippedSms).readyAt()).isEqualTo(Instant.parse("2026-06-02T11:00:00Z"));
 
+        // When
         clock.set(Instant.parse("2026-06-02T11:00:00Z"));
         service.dispatchDue();
+
+        // Then
         assertThat(only(shippedSms).status()).isEqualTo(DeliveryStatus.SENT);
     }
 
     @Test
     @DisplayName("Scheduled notification can be cancelled before it goes out")
     void scheduledNotificationCanBeCancelledBeforeItGoesOut() {
+        // Given
         Notification notification = service.send(shipped("k1").via(Channel.EMAIL)
                 .sendAt(clock.instant().plus(Duration.ofHours(1))).build());
+
+        // When
         service.dispatchDue();
+
+        // Then
         assertThat(only(notification).status()).isEqualTo(DeliveryStatus.QUEUED);
 
         assertThat(service.cancel(notification.id())).isEqualTo(1);
         assertThat(service.cancel(notification.id())).isZero();
+
+        // When
         clock.advance(Duration.ofHours(1));
         service.dispatchDue();
 
+        // Then
         assertThat(only(notification).status()).isEqualTo(DeliveryStatus.CANCELLED);
         assertThat(email.sent()).isEmpty();
     }
@@ -407,14 +493,18 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Opting out after a campaign was scheduled is honoured")
     void optingOutAfterACampaignWasScheduledIsHonoured() {
+        // Given
         asha.setPreference(Category.MARKETING, Channel.EMAIL, true);
         Notification promo = service.send(promo("k1").via(Channel.EMAIL)
                 .sendAt(clock.instant().plus(Duration.ofDays(1))).build());
         asha.setPreference(Category.MARKETING, Channel.EMAIL, false);
 
         clock.advance(Duration.ofDays(1));
+
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(only(promo).status()).isEqualTo(DeliveryStatus.SUPPRESSED);
         assertThat(only(promo).lastError()).isEqualTo("user opted out");
         assertThat(email.sent()).isEmpty();
@@ -425,24 +515,34 @@ class NotificationServiceTest {
     @Test
     @DisplayName("In-app messages land in the inbox newest first")
     void inAppMessagesLandInTheInboxNewestFirst() {
+        // When
         service.send(shipped("k1").via(Channel.IN_APP).build());
         service.send(shipped("k2").via(Channel.IN_APP).var("orderId", "43").build());
         service.dispatchDue();
 
+        // Then
         List<InAppInbox.Item> items = inbox.items("u1");
         assertThat(items).extracting(InAppInbox.Item::body).containsExactly("Order 43 shipped", "Order 42 shipped");
         assertThat(inbox.unreadCount("u1")).isEqualTo(2);
+
+        // When
         inbox.markRead("u1", items.getFirst().deliveryId());
+
+        // Then
         assertThat(inbox.unreadCount("u1")).isEqualTo(1);
     }
 
     @Test
     @DisplayName("Receipts complete the status and hard bounces suppress the address")
     void receiptsCompleteTheStatusAndHardBouncesSuppressTheAddress() {
+        // Given
         Notification first = service.send(shipped("k1").via(Channel.EMAIL).build());
         Notification second = service.send(shipped("k2").via(Channel.EMAIL).build());
+
+        // When
         service.dispatchDue();
 
+        // Then
         assertThat(service.recordReceipt(only(first).providerMessageId(), ReceiptStatus.DELIVERED, null)).isTrue();
         assertThat(service.recordReceipt(only(second).providerMessageId(), ReceiptStatus.BOUNCED, "no such mailbox")).isTrue();
         assertThat(service.recordReceipt(only(second).providerMessageId(), ReceiptStatus.DELIVERED, null)).isFalse();
@@ -450,7 +550,11 @@ class NotificationServiceTest {
 
         assertThat(only(first).status()).isEqualTo(DeliveryStatus.DELIVERED);
         assertThat(only(second).status()).isEqualTo(DeliveryStatus.FAILED);
+
+        // When
         Notification third = service.send(shipped("k3").via(Channel.EMAIL).build());
+
+        // Then
         assertThat(only(third).lastError()).isEqualTo("address on suppression list");
     }
 
@@ -459,10 +563,12 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Concurrent retries of one request create one notification")
     void concurrentRetriesOfOneRequestCreateOneNotification() throws Exception {
+        // Given
         NotificationRequest request = shipped("same-key").via(Channel.EMAIL).build();
         Set<Notification> results = ConcurrentHashMap.newKeySet();
         CountDownLatch start = new CountDownLatch(1);
 
+        // When
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 20; i++) {
                 pool.submit(() -> {
@@ -475,6 +581,7 @@ class NotificationServiceTest {
         }
         service.dispatchDue();
 
+        // Then
         assertThat(results).hasSize(1);
         assertThat(email.sent()).hasSize(1);
     }
@@ -482,9 +589,12 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Parallel workers send every delivery exactly once")
     void parallelWorkersSendEveryDeliveryExactlyOnce() {
+        // Given
         for (int i = 0; i < 100; i++) {
             users.register(new UserProfile("bulk" + i, "bulk" + i + "@example.com", null, Locale.ENGLISH, ZoneOffset.UTC));
         }
+
+        // When
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 100; i++) {
                 String user = "bulk" + i;
@@ -496,6 +606,7 @@ class NotificationServiceTest {
             }
         }
 
+        // Then
         assertThat(service.dispatchDue(8)).isEqualTo(500);
         assertThat(email.sent()).hasSize(500);
         assertThat(email.calls()).isEqualTo(500);
@@ -505,8 +616,11 @@ class NotificationServiceTest {
     @Test
     @DisplayName("Background workers deliver without manual dispatch")
     void backgroundWorkersDeliverWithoutManualDispatch() throws Exception {
+        // Given
         FakeProvider liveEmail = new FakeProvider("email-live", Channel.EMAIL);
         Clock real = Clock.systemUTC();
+
+        // When
         try (NotificationService live = NotificationService.builder(real, users, templates,
                 new ChannelRouter(real, 3, Duration.ofSeconds(30)).register(liveEmail)).build()) {
             live.start(4);
@@ -519,6 +633,7 @@ class NotificationServiceTest {
             }
         }
 
+        // Then
         assertThat(liveEmail.sent()).hasSize(50);
     }
 
