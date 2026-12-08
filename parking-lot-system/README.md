@@ -17,12 +17,13 @@ Classic LLD round question. It looks simple, so the interviewer spends most of t
 7. [Sequence Diagrams](#7-sequence-diagrams)
 8. [State Machine Diagrams](#8-state-machine-diagrams)
 9. [Activity Diagram: Spot Allocation](#9-activity-diagram-spot-allocation)
-10. [Design Patterns, Principles and Best Practices](#10-design-patterns-principles-and-best-practices)
-11. [Concurrency and Thread Safety](#11-concurrency-and-thread-safety)
-12. [Edge Cases and Cross-Questions](#12-edge-cases-and-cross-questions)
-13. [Scaling to Production](#13-scaling-to-production)
-14. [Design Decisions and Trade-offs](#14-design-decisions-and-trade-offs)
-15. [Interview Q&A](#15-interview-qa)
+10. [Data Flow Diagram: Tickets, Tariffs and Payments](#10-data-flow-diagram-tickets-tariffs-and-payments)
+11. [Design Patterns, Principles and Best Practices](#11-design-patterns-principles-and-best-practices)
+12. [Concurrency and Thread Safety](#12-concurrency-and-thread-safety)
+13. [Edge Cases and Cross-Questions](#13-edge-cases-and-cross-questions)
+14. [Scaling to Production](#14-scaling-to-production)
+15. [Design Decisions and Trade-offs](#15-design-decisions-and-trade-offs)
+16. [Interview Q&A](#16-interview-qa)
     - [Q1. Why is `VehicleType` an enum with a compatibility list instead of a `Vehicle` class hierarchy?](#q1-why-is-vehicletype-an-enum-with-a-compatibility-list-instead-of-a-vehicle-class-hierarchy)
     - [Q2. Why not make `ParkingLot` a singleton?](#q2-why-not-make-parkinglot-a-singleton)
     - [Q3. What is the source of truth for free spots: the counters or the pools?](#q3-what-is-the-source-of-truth-for-free-spots-the-counters-or-the-pools)
@@ -41,9 +42,9 @@ Classic LLD round question. It looks simple, so the interviewer spends most of t
     - [Q16. What happens when a gate loses connectivity?](#q16-what-happens-when-a-gate-loses-connectivity)
     - [Q17. How did you test the concurrency claims?](#q17-how-did-you-test-the-concurrency-claims)
     - [Q18. What would you cut if the interviewer said "one gate, 50 spots"?](#q18-what-would-you-cut-if-the-interviewer-said-one-gate-50-spots)
-16. [Complexity](#16-complexity)
-17. [Interview Plan (60-90 min)](#17-interview-plan-60-90-min)
-18. [Project Structure and How to Run](#18-project-structure-and-how-to-run)
+17. [Complexity](#17-complexity)
+18. [Interview Plan (60-90 min)](#18-interview-plan-60-90-min)
+19. [Project Structure and How to Run](#19-project-structure-and-how-to-run)
 
 ---
 
@@ -325,7 +326,36 @@ flowchart TD
     register -- ok --> notify["Notify listeners"] --> done(["Hand ticket to driver"])
 ```
 
-## 10. Design Patterns, Principles and Best Practices
+## 10. Data Flow Diagram: Tickets, Tariffs and Payments
+
+How a car's data moves from the entrance to the exit: what each step reads, what it writes and where it is kept.
+
+```mermaid
+flowchart LR
+    car([Car at the entrance]) -- "plate, vehicle type" --> park["ParkingLot.park via EntranceGate"]
+    floors[("Floors: free-spot pools per spot type")] -- "free spots" --> alloc["SpotAllocationStrategy: best fit or least occupied floor"]
+    alloc -- "spot claimed by CAS" --> park
+    park -- "one ticket per plate" --> active[("Active tickets by plate")]
+    tariffs[("Tariff versions")] -- "version live at entry" --> park
+    park -- "ticket: spot, entry time, tariff version" --> tickets[("Tickets")]
+    park -- "parked event" --> boards["Display boards: free spots per floor"]
+    driver([Driver at the exit]) -- "ticket id, or plate if lost" --> settle["ParkingLot.checkout via ExitGate"]
+    tickets --> settle
+    active -- "lost ticket: find by plate" --> settle
+    tariffs -- "the ticket's own version" --> fee["Fee: hourly after grace, daily cap, surge by occupancy"]
+    settle --> fee
+    fee -- "amount" --> pay["PaymentProcessor: cash or card, ticket id as idempotency key"]
+    pay -- "payment reference" --> receipt["Receipt"]
+    receipt -- "ticket PAID" --> tickets
+    receipt -- "spot freed" --> floors
+    receipt -- "exited event" --> boards
+```
+
+- The ticket stores the tariff version that was live at entry, so a price change at noon never re-prices a car that came in at nine.
+- The ticket id is the payment idempotency key, so a retried payment at a flaky exit gate returns the first receipt instead of charging twice.
+- A lost ticket is found through the plate index and charged at least the flat lost-ticket fee.
+
+## 11. Design Patterns, Principles and Best Practices
 
 ### Design patterns
 
@@ -368,7 +398,7 @@ flowchart TD
 | Isolated observers | `CopyOnWriteArrayList`, try/catch per listener | A broken display board cannot stop cars from entering. |
 | Tests as the specification | 16 tests, one per rule, including a 200-thread race | Every row of the edge-case table points at a test. |
 
-## 11. Concurrency and Thread Safety
+## 12. Concurrency and Thread Safety
 
 | Shared state | Technique | Guarantee |
 |---|---|---|
@@ -385,7 +415,7 @@ flowchart TD
 
 **Why not `synchronized park()`?** It is correct and is a fine first answer, but it serialises every gate on one monitor. The lock-free version keeps the same guarantees and scales with the number of gates. Say both in the interview, then show the upgrade.
 
-## 12. Edge Cases and Cross-Questions
+## 13. Edge Cases and Cross-Questions
 
 | # | Interviewer asks | Answer in this design | Code / test |
 |---|---|---|---|
@@ -407,13 +437,13 @@ flowchart TD
 | 16 | An observer throws or is slow. | Each callback is isolated in try/catch. For slow ones: publish to a queue or event bus instead of calling inline. | `notifyListeners` |
 | 17 | Surge price at exit is unfair if the lot filled up after I came in. | Policy choice. Options: snapshot the multiplier on the ticket at entry, or show the surge on the entry display. | `SurgePricingDecorator` |
 | 18 | Ticket IDs across many gates and restarts. | In-memory `AtomicLong` here. Production: DB sequence, Snowflake ID or UUID; offline gates use a gate prefix. | `nextTicketId` |
-| 19 | Gate loses network. | Gate issues offline tickets (gate-prefixed IDs, local clock) and syncs later; central allocation is skipped and the driver parks in any free spot. | Section 13 |
+| 19 | Gate loses network. | Gate issues offline tickets (gate-prefixed IDs, local clock) and syncs later; central allocation is skipped and the driver parks in any free spot. | Section 14 |
 | 20 | Driver parks in a different spot than assigned. | Needs spot sensors. On mismatch, swap the assignment or alert an attendant. | Extension |
 | 21 | Truck declared as a car. | ANPR / height sensor at the gate, or reclassify at exit and charge the right tariff. | Extension |
 | 22 | Monthly passes, validated parking (shop stamps). | New `PricingStrategy` decorators (zero fee for pass holders, discount for stamps). No core change. | Extension |
 | 23 | Reservations. | Add a `RESERVED` state with expiry; allocation skips reserved spots; a scheduler releases no-shows. | Extension |
 
-## 13. Scaling to Production
+## 14. Scaling to Production
 
 **API**
 
@@ -470,7 +500,7 @@ SELECT id FROM parking_spot
 - Events (`VehicleParked`, `VehicleExited`) go to Kafka; boards, analytics and billing consume them (CQRS read models).
 - Gates keep a local buffer to survive network loss.
 
-## 14. Design Decisions and Trade-offs
+## 15. Design Decisions and Trade-offs
 
 No design is best in every setting. Each row records what this solution chose, what else was considered, why the choice fits these requirements, and what it costs or when the alternative wins.
 
@@ -510,7 +540,7 @@ No design is best in every setting. Each row records what this solution chose, w
 | Availability board | Event-fed counters (eventually consistent) | Query floors on demand | Decoupled; works for remote boards; no contention with gates | Can be stale for a moment; allocation never relies on it |
 | Listener delivery | Synchronous, each isolated with try/catch | Asynchronous event bus | Simple and failure-isolated | A slow listener still slows the gate; use a queue in production |
 
-## 15. Interview Q&A
+## 16. Interview Q&A
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
@@ -596,7 +626,7 @@ It issues offline tickets with a gate prefix and local time, lets the driver par
 
 Lock-free pools, versioned tariffs and decorators. A `synchronized` facade over a list of spots with one hourly rate covers it; mention the upgrades as the scaling path (YAGNI).
 
-## 16. Complexity
+## 17. Complexity
 
 | Operation | Time | Notes |
 |---|---|---|
@@ -606,7 +636,7 @@ Lock-free pools, versioned tariffs and decorators. A `synchronized` facade over 
 | Availability | O(1) per floor and type | Counters. |
 | Memory | O(total spots + active tickets) | |
 
-## 17. Interview Plan (60-90 min)
+## 18. Interview Plan (60-90 min)
 
 | Minutes | Focus |
 |---|---|
@@ -615,10 +645,10 @@ Lock-free pools, versioned tariffs and decorators. A `synchronized` facade over 
 | 12-25 | Entities and class diagram: Vehicle, Spot, Floor, Ticket, Lot, strategies. |
 | 25-50 | Code: `park`, `claimNearest`, `checkout`, pricing strategy and decorator. |
 | 50-65 | Concurrency: race for the last spot, duplicate entry, double checkout, idempotent payment. |
-| 65-80 | Edge cases from section 12: lost ticket, tariff change, maintenance, DST. |
+| 65-80 | Edge cases from section 13: lost ticket, tariff change, maintenance, DST. |
 | 80-90 | Production: schema, `SKIP LOCKED`, Redis `ZPOPMIN`, events, offline gates. |
 
-## 18. Project Structure and How to Run
+## 19. Project Structure and How to Run
 
 ```
 parking-lot-system/

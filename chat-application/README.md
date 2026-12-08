@@ -18,13 +18,14 @@ The interesting part of this problem is not the class diagram but **ordering and
 8. [Sequence Diagram: Reconnect and Sync](#8-sequence-diagram-reconnect-and-sync)
 9. [State Machine Diagrams](#9-state-machine-diagrams)
 10. [Activity Diagram: Client Receive Algorithm](#10-activity-diagram-client-receive-algorithm)
-11. [Ordering, Delivery and Sync in Detail](#11-ordering-delivery-and-sync-in-detail)
-12. [Design Patterns, Principles and Best Practices](#12-design-patterns-principles-and-best-practices)
-13. [Concurrency and Thread Safety](#13-concurrency-and-thread-safety)
-14. [Edge Cases and Cross-Questions](#14-edge-cases-and-cross-questions)
-15. [Scaling to Production](#15-scaling-to-production)
-16. [Design Decisions and Trade-offs](#16-design-decisions-and-trade-offs)
-17. [Interview Q&A](#17-interview-qa)
+11. [Data Flow Diagram: Messages, Receipts and Sync](#11-data-flow-diagram-messages-receipts-and-sync)
+12. [Ordering, Delivery and Sync in Detail](#12-ordering-delivery-and-sync-in-detail)
+13. [Design Patterns, Principles and Best Practices](#13-design-patterns-principles-and-best-practices)
+14. [Concurrency and Thread Safety](#14-concurrency-and-thread-safety)
+15. [Edge Cases and Cross-Questions](#15-edge-cases-and-cross-questions)
+16. [Scaling to Production](#16-scaling-to-production)
+17. [Design Decisions and Trade-offs](#17-design-decisions-and-trade-offs)
+18. [Interview Q&A](#18-interview-qa)
     - [Q1. Why not order messages by timestamp?](#q1-why-not-order-messages-by-timestamp)
     - [Q2. Then what is the Snowflake id for?](#q2-then-what-is-the-snowflake-id-for)
     - [Q3. Two people send at the same moment. Who goes first?](#q3-two-people-send-at-the-same-moment-who-goes-first)
@@ -45,9 +46,9 @@ The interesting part of this problem is not the class diagram but **ordering and
     - [Q18. How does end-to-end encryption change the design?](#q18-how-does-end-to-end-encryption-change-the-design)
     - [Q19. How would you add reactions or replies?](#q19-how-would-you-add-reactions-or-replies)
     - [Q20. How did you test ordering and recovery?](#q20-how-did-you-test-ordering-and-recovery)
-18. [Complexity](#18-complexity)
-19. [Interview Plan (60-90 min)](#19-interview-plan-60-90-min)
-20. [Project Structure and How to Run](#20-project-structure-and-how-to-run)
+19. [Complexity](#19-complexity)
+20. [Interview Plan (60-90 min)](#20-interview-plan-60-90-min)
+21. [Project Structure and How to Run](#21-project-structure-and-how-to-run)
 
 ---
 
@@ -310,7 +311,32 @@ flowchart TD
     fill --> drain
 ```
 
-## 11. Ordering, Delivery and Sync in Detail
+## 11. Data Flow Diagram: Messages, Receipts and Sync
+
+How a message travels from the sender's device to every member's devices, and how receipts and missed messages flow back.
+
+```mermaid
+flowchart LR
+    sender([Sender device]) -- "text, client message id" --> send["ChatService.send"]
+    rules[("Members, blocks")] -- "allowed?" --> send
+    send -- "sender + client id" --> seen[("Client ids already stored")]
+    send -- "next seq, Snowflake id" --> log[("Conversation log: events by seq")]
+    log -- "MessagePosted" --> fanout["Push to every connected device of each member"]
+    fanout -- "online" --> devices([Member devices])
+    fanout -- "no device reached, not muted" --> push["OfflineNotifier: phone notification"]
+    devices -- "ack up to seq, read up to seq" --> marks[("Delivered and read watermarks per member")]
+    marks -- "delivery and read receipts" --> sender
+    devices -- "reconnect: cursor per conversation" --> sync["ChatService.sync"]
+    cursors[("Sync position per device and conversation")] --> sync
+    log -- "events after the cursor" --> sync
+    sync -- "missed events, in order" --> devices
+```
+
+- The client message id makes a retried send return the stored message instead of posting it twice.
+- Every event gets the conversation's next sequence number, so devices can apply events in order, spot gaps and catch up from their cursor after a reconnect.
+- In groups, delivery status is worked out on demand from the watermarks instead of being pushed for every member.
+
+## 12. Ordering, Delivery and Sync in Detail
 
 **One log per conversation.** Every change (message, edit, delete, join, leave) is appended to the conversation's log under the conversation lock, which assigns the next sequence number. Sequence numbers are gap-free, so a device that has seq 54 and receives 57 knows exactly what is missing. Timestamps are never used for ordering: server clocks drift and two messages can share a millisecond.
 
@@ -328,7 +354,7 @@ flowchart TD
 
 **Snowflake ids.** `Message.id` is 41 bits of milliseconds, 10 bits of node, 12 bits of sequence: globally unique without coordination and roughly time-ordered for storage. The generator never goes backwards: on a clock rollback or more than 4,096 ids in a millisecond it keeps counting on its last timestamp.
 
-## 12. Design Patterns, Principles and Best Practices
+## 13. Design Patterns, Principles and Best Practices
 
 ### Design patterns
 
@@ -371,7 +397,7 @@ flowchart TD
 | Throttle ephemeral signals | `typing` | Typing every keystroke would flood the network. |
 | Deterministic, adversarial tests | `MutableClock`, out-of-order pushes, 200 concurrent senders | The tricky guarantees are proven, not assumed. |
 
-## 13. Concurrency and Thread Safety
+## 14. Concurrency and Thread Safety
 
 | Shared state | Protection | Guarantee |
 |---|---|---|
@@ -387,7 +413,7 @@ flowchart TD
 
 Tests: 200 concurrent senders across 3 users and 4 devices (gap-free seqs, identical order everywhere), 20 concurrent retries of one send (one message), 20 concurrent direct-conversation creations (one conversation), 40,000 ids across 8 threads (unique).
 
-## 14. Edge Cases and Cross-Questions
+## 15. Edge Cases and Cross-Questions
 
 | # | Interviewer asks | Answer | Test |
 |---|---|---|---|
@@ -419,7 +445,7 @@ Tests: 200 concurrent senders across 3 users and 4 devices (gap-free seqs, ident
 | 26 | Server clock jumps back. | Snowflake generator never issues a smaller id. | `snowflakeIdsKeepIncreasingWhenTheClockStandsStillOrJumpsBack` |
 | 27 | Ids across servers. | Node bits in the id; unique without coordination. | `snowflakeIdsAreUniqueAcrossThreads` |
 
-## 15. Scaling to Production
+## 16. Scaling to Production
 
 **API**
 
@@ -462,7 +488,7 @@ CREATE TABLE user_inbox (user_id text, last_activity timestamp, conversation_id 
 - **Media**: clients upload to object storage with pre-signed URLs; messages carry a reference, a thumbnail and the content hash.
 - **Encryption**: with end-to-end encryption the server stores ciphertext per device (Signal protocol, sender keys for groups); ordering, cursors and receipts work unchanged because they never read the body.
 
-## 16. Design Decisions and Trade-offs
+## 17. Design Decisions and Trade-offs
 
 No design is best in every setting. Each row records what this solution chose, what else was considered, why the choice fits these requirements, and what it costs or when the alternative wins.
 
@@ -505,7 +531,7 @@ No design is best in every setting. Each row records what this solution chose, w
 | Typing | Ephemeral, throttled, online devices only | Store and sync | Worthless after seconds; cheap | Lost if the device reconnects mid-typing (fine) |
 | Presence | Online if any device connected; last seen on last disconnect | Heartbeat-only presence | Exact in-process | In production use heartbeats with TTL to survive gateway crashes |
 
-## 17. Interview Q&A
+## 18. Interview Q&A
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
@@ -599,7 +625,7 @@ Replies: a `replyToSeq` field on the message. Reactions: a new `ConversationEven
 
 200 virtual threads send concurrently from three users while four devices are connected; the test asserts gap-free seqs and identical history on every device. A unit test feeds a client events out of order and checks it fills the gap, applies once and acknowledges. Other tests break a connection mid-push and verify catch-up on reconnect.
 
-## 18. Complexity
+## 19. Complexity
 
 | Operation | Time |
 |---|---|
@@ -612,7 +638,7 @@ Replies: a `replyToSeq` field on the message. Reactions: a new `ConversationEven
 | `unreadCount` | O(events after the read watermark); O(1) with a stored counter |
 | Memory | O(events) for logs + O(members) watermarks + O(devices × conversations) cursors |
 
-## 19. Interview Plan (60-90 min)
+## 20. Interview Plan (60-90 min)
 
 | Minutes | Focus |
 |---|---|
@@ -624,7 +650,7 @@ Replies: a `replyToSeq` field on the message. Reactions: a new `ConversationEven
 | 62-75 | Edit/delete (tombstones), membership windows, blocking, edge cases. |
 | 75-90 | Scaling: gateways, partitioned single writers, Cassandra, Kafka fan-out, E2E encryption. |
 
-## 20. Project Structure and How to Run
+## 21. Project Structure and How to Run
 
 ```
 chat-application/

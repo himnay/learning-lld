@@ -16,7 +16,7 @@ This is an **infrastructure** LLD question. Interviewers probe reliability patte
 6. [Core Entities](#6-core-entities)
 7. [Class Diagram](#7-class-diagram)
 8. [Sequence Diagram: Send With Failover and Retry](#8-sequence-diagram-send-with-failover-and-retry)
-9. [State Machine Diagram: Delivery](#9-state-machine-diagram-delivery)
+9. [State Machine Diagrams](#9-state-machine-diagrams)
 10. [Activity Diagram: One Worker Step](#10-activity-diagram-one-worker-step)
 11. [Reliability Patterns in Detail](#11-reliability-patterns-in-detail)
 12. [Design Patterns, Principles and Best Practices](#12-design-patterns-principles-and-best-practices)
@@ -274,7 +274,9 @@ sequenceDiagram
     end
 ```
 
-## 9. State Machine Diagram: Delivery
+## 9. State Machine Diagrams
+
+### Delivery
 
 ```mermaid
 stateDiagram-v2
@@ -292,6 +294,22 @@ stateDiagram-v2
     SENT --> DELIVERED : receipt
     SENT --> FAILED : hard bounce
 ```
+
+### Provider circuit breaker
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED
+    CLOSED --> CLOSED : success, or a permanent failure such as a bad address
+    CLOSED --> OPEN : failureThreshold transient failures in a row
+    OPEN --> OPEN : calls refused at once, the router fails over to the next provider
+    OPEN --> HALF_OPEN : openDuration has passed, the next call is the trial
+    HALF_OPEN --> HALF_OPEN : other calls refused while the trial runs
+    HALF_OPEN --> CLOSED : trial succeeds
+    HALF_OPEN --> OPEN : trial fails and the timer restarts
+```
+
+Each provider has its own breaker in `ChannelRouter`. A permanent failure (a bad address) counts as a success for the breaker, because it says nothing about the provider's health.
 
 ## 10. Activity Diagram: One Worker Step
 

@@ -17,12 +17,13 @@ The interview is really about **seat inventory under contention**: temporary hol
 7. [Sequence Diagram: Hold and Confirm](#7-sequence-diagram-hold-and-confirm)
 8. [State Machine Diagrams](#8-state-machine-diagrams)
 9. [Activity Diagram: Confirm](#9-activity-diagram-confirm)
-10. [Design Patterns, Principles and Best Practices](#10-design-patterns-principles-and-best-practices)
-11. [Concurrency and Thread Safety](#11-concurrency-and-thread-safety)
-12. [Edge Cases and Cross-Questions](#12-edge-cases-and-cross-questions)
-13. [Scaling to Production](#13-scaling-to-production)
-14. [Design Decisions and Trade-offs](#14-design-decisions-and-trade-offs)
-15. [Interview Q&A](#15-interview-qa)
+10. [Data Flow Diagram: Shows, Holds and Payments](#10-data-flow-diagram-shows-holds-and-payments)
+11. [Design Patterns, Principles and Best Practices](#11-design-patterns-principles-and-best-practices)
+12. [Concurrency and Thread Safety](#12-concurrency-and-thread-safety)
+13. [Edge Cases and Cross-Questions](#13-edge-cases-and-cross-questions)
+14. [Scaling to Production](#14-scaling-to-production)
+15. [Design Decisions and Trade-offs](#15-design-decisions-and-trade-offs)
+16. [Interview Q&A](#16-interview-qa)
     - [Q1. Why lock individual seats instead of the whole show?](#q1-why-lock-individual-seats-instead-of-the-whole-show)
     - [Q2. Why sort seat ids before locking?](#q2-why-sort-seat-ids-before-locking)
     - [Q3. What is the difference between a hold and a booking?](#q3-what-is-the-difference-between-a-hold-and-a-booking)
@@ -41,9 +42,9 @@ The interview is really about **seat inventory under contention**: temporary hol
     - [Q16. How would you support general admission (no seat numbers)?](#q16-how-would-you-support-general-admission-no-seat-numbers)
     - [Q17. How do you keep groups together and avoid single empty seats?](#q17-how-do-you-keep-groups-together-and-avoid-single-empty-seats)
     - [Q18. How did you prove there is no double booking?](#q18-how-did-you-prove-there-is-no-double-booking)
-16. [Complexity](#16-complexity)
-17. [Interview Plan (60-90 min)](#17-interview-plan-60-90-min)
-18. [Project Structure and How to Run](#18-project-structure-and-how-to-run)
+17. [Complexity](#17-complexity)
+18. [Interview Plan (60-90 min)](#18-interview-plan-60-90-min)
+19. [Project Structure and How to Run](#19-project-structure-and-how-to-run)
 
 ---
 
@@ -276,7 +277,41 @@ flowchart TD
     commit -- ok --> confirmed["markConfirmed, unlock, notify"] --> done(["Booking CONFIRMED"])
 ```
 
-## 10. Design Patterns, Principles and Best Practices
+## 10. Data Flow Diagram: Shows, Holds and Payments
+
+How catalogue data, seat holds and money move through the system.
+
+```mermaid
+flowchart LR
+    admin([Cinema admin]) -- "movies, cinemas, shows" --> catalog[("Catalogue: movies, cinemas, screens, shows")]
+    customer([Customer]) -- "city, title, date" --> search["CatalogService.searchShows"]
+    catalog --> search
+    search -- "shows" --> customer
+    sold[("Sold seats per show")] --> seatmap["availableSeats: neither sold nor held"]
+    locks[("Seat locks with TTL, per show and seat")] --> seatmap
+    seatmap -- "seat map" --> customer
+    customer -- "show, seats" --> hold["BookingService.holdSeats: all seats or none"]
+    hold -- "locks for the booking id" --> locks
+    rules[("Category prices, demand surcharge")] --> price["PricingStrategy"]
+    price -- "amount fixed at hold" --> hold
+    hold -- "booking, hold expiry" --> bookings[("Bookings")]
+    customer -- "booking id" --> confirm["BookingService.confirm"]
+    bookings --> confirm
+    confirm -- "charge, booking id as key" --> gateway([Payment gateway])
+    confirm -- "seats sold" --> sold
+    confirm -- "seats lost after the hold expired: refund" --> gateway
+    customer -- "cancel" --> cancel["BookingService.cancel"]
+    tiers[("Refund tiers by time before the show")] --> cancel
+    cancel -- "refund" --> gateway
+    cancel -- "seats back on sale" --> sold
+    sweeper([Hold sweeper]) -- "expired holds released" --> locks
+```
+
+- The seat map combines two stores: seats already sold and seats under an unexpired hold.
+- The price is computed once, at hold time, and stored on the booking; the customer pays what they saw.
+- If payment succeeds after the hold has lapsed and someone else took a seat, the payment is refunded at once (compensation) instead of overbooking the seat.
+
+## 11. Design Patterns, Principles and Best Practices
 
 ### Design patterns
 
@@ -317,7 +352,7 @@ flowchart TD
 | Injected `Clock` | TTLs, refund tiers, show-start checks | Deterministic tests for time-dependent rules. |
 | Race tests | 100 virtual threads for one seat | Proves exactly one winner and exactly one charge. |
 
-## 11. Concurrency and Thread Safety
+## 12. Concurrency and Thread Safety
 
 Three independent layers, each enough to stop a different failure:
 
@@ -334,7 +369,7 @@ Other details:
 - **Payment idempotency:** booking id is the idempotency key, so a retry after a timeout returns the first charge.
 - Tested with 100 virtual threads racing for one seat: exactly one winner, exactly one charge.
 
-## 12. Edge Cases and Cross-Questions
+## 13. Edge Cases and Cross-Questions
 
 | # | Interviewer asks | Answer | Code / test |
 |---|---|---|---|
@@ -344,22 +379,22 @@ Other details:
 | 4 | Hold expires while the user is on the bank page and someone else buys the seat. | After payment we re-lock and commit; the commit fails, so we refund automatically and cancel. | `seatsLostDuringSlowPaymentAreRefunded` |
 | 5 | User double-clicks Pay or retries after a timeout. | Status CAS plus idempotency key = booking id; second call returns the same booking, one charge. | `confirmIsIdempotent` |
 | 6 | Card declined. | Booking goes back to `PENDING_PAYMENT`; the hold remains until TTL so the user can retry. | `declinedPaymentKeepsHoldSoUserCanRetry` |
-| 7 | Gateway timed out: did the charge happen? | Retry with the same key (safe). A reconciliation job queries the gateway for bookings stuck in `PAYMENT_IN_PROGRESS` and either confirms or refunds. | Section 13 |
+| 7 | Gateway timed out: did the charge happen? | Retry with the same key (safe). A reconciliation job queries the gateway for bookings stuck in `PAYMENT_IN_PROGRESS` and either confirms or refunds. | Section 14 |
 | 8 | Price changes between hold and payment (surge kicked in). | Price is locked on the booking at hold time. | `Booking.amount` |
 | 9 | Cancel 3 hours before the show. | Tiered refund: 50%. After the show starts: rejected. Seats return to inventory. | `cancellationRefundDependsOnLeadTime` |
 | 10 | Booking for a show that already started. | Rejected at hold. | `rejectsInvalidRequests` |
 | 11 | Duplicate seat ids, unknown seat, 50 seats in one request. | Validation errors; max seats per booking is configurable. | `rejectsInvalidRequests` |
 | 12 | Admin schedules two shows that overlap on one screen. | TreeMap floor/ceiling check including a cleaning gap, O(log n). | `catalogRejectsOverlappingShowsOnSameScreen` |
 | 13 | Bots hold all seats of a premiere and never pay. | Max seats per booking, max active holds per user/device, rate limiting, CAPTCHA; short TTL limits damage. | Extension |
-| 14 | Server crashes after charging but before committing. | Payment row keyed by booking id is written first (outbox). On restart, a recovery job finishes the commit or refunds. | Section 13 |
+| 14 | Server crashes after charging but before committing. | Payment row keyed by booking id is written first (outbox). On restart, a recovery job finishes the commit or refunds. | Section 14 |
 | 15 | Cinema cancels a show. | Bulk job: mark show cancelled, refund every confirmed booking 100%, notify through listeners. | Extension |
 | 16 | A seat breaks before the show. | Block the seat (same idea as a permanent lock); affected booking gets moved or refunded. | Extension |
 | 17 | Users leave single empty seats between groups. | Seat-gap validation rule in `holdSeats` (reject selections that strand a single seat). | Extension |
-| 18 | A blockbuster opens and 1M users arrive at 10:00. | Virtual waiting room (queue tokens), cached seat maps with short TTL, Redis locks sharded by show id, database as final arbiter. | Section 13 |
-| 19 | Redis node with the locks fails over and loses keys. | Locks are only an optimisation; the database unique constraint on `(show_id, seat_id)` still prevents double selling. Use fencing tokens if a lock must be strict. | Section 13 |
-| 20 | Clocks differ across servers. | Lock expiry is decided by one authority (Redis server time / DB `now()`), not by app server clocks. | Section 13 |
+| 18 | A blockbuster opens and 1M users arrive at 10:00. | Virtual waiting room (queue tokens), cached seat maps with short TTL, Redis locks sharded by show id, database as final arbiter. | Section 14 |
+| 19 | Redis node with the locks fails over and loses keys. | Locks are only an optimisation; the database unique constraint on `(show_id, seat_id)` still prevents double selling. Use fencing tokens if a lock must be strict. | Section 14 |
+| 20 | Clocks differ across servers. | Lock expiry is decided by one authority (Redis server time / DB `now()`), not by app server clocks. | Section 14 |
 
-## 13. Scaling to Production
+## 14. Scaling to Production
 
 **API**
 
@@ -400,7 +435,7 @@ UPDATE show_seat
 - Read path: seat maps cached per show for 1-2 seconds; availability may be slightly stale, the hold call is authoritative.
 - Expiry: Redis TTL plus a delay queue to flip booking rows to EXPIRED.
 
-## 14. Design Decisions and Trade-offs
+## 15. Design Decisions and Trade-offs
 
 No design is best in every setting. Each row records what this solution chose, what else was considered, why the choice fits these requirements, and what it costs or when the alternative wins.
 
@@ -432,7 +467,7 @@ No design is best in every setting. Each row records what this solution chose, w
 | Pricing | Category price + demand decorator | Fixed price per seat | Supports surge, weekday deals and offers | More moving parts |
 | Refunds | Tiered by lead time | No refunds; flat fee | Common product rule; a strategy makes it swappable | Disputes are a product question, not a code one |
 
-## 15. Interview Q&A
+## 16. Interview Q&A
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
@@ -516,7 +551,7 @@ A validation rule in `holdSeats` rejects selections that leave an isolated seat 
 
 100 virtual threads wait on a latch and then try to hold the same seat: exactly one succeeds and exactly one charge is made. Other tests cover overlapping multi-seat requests, expiry during payment and idempotent confirm.
 
-## 16. Complexity
+## 17. Complexity
 
 | Operation | Time |
 |---|---|
@@ -527,7 +562,7 @@ A validation rule in `holdSeats` rejects selections that leave an isolated seat 
 | `searchShows` | O(total shows) here; indexed by (city, movie, date) in production |
 | `expireStaleHolds` | O(pending bookings); a delay queue makes it O(expired · log n) |
 
-## 17. Interview Plan (60-90 min)
+## 18. Interview Plan (60-90 min)
 
 | Minutes | Focus |
 |---|---|
@@ -536,10 +571,10 @@ A validation rule in `holdSeats` rejects selections that leave an isolated seat 
 | 12-25 | Entities: Movie, Cinema, Screen, Seat, Show, Booking; class diagram. |
 | 25-50 | Code: `holdSeats`, lock provider, `confirm`, `cancel`. |
 | 50-65 | Concurrency: same seat race, overlapping requests, expiry mid-payment, idempotency. |
-| 65-80 | Edge cases from section 12. |
+| 65-80 | Edge cases from section 13. |
 | 80-90 | Production: SQL hold statement, Redis + Lua, saga and outbox, waiting room. |
 
-## 18. Project Structure and How to Run
+## 19. Project Structure and How to Run
 
 ```
 movie-ticket-booking-system/

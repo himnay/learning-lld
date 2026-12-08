@@ -15,15 +15,16 @@ The interviewer looks for three things: a correct **per-car scheduling algorithm
 5. [Core Entities](#5-core-entities)
 6. [Class Diagram](#6-class-diagram)
 7. [Sequence Diagram: Hall Call](#7-sequence-diagram-hall-call)
-8. [State Machine Diagram: Car](#8-state-machine-diagram-car)
+8. [State Machine Diagrams](#8-state-machine-diagrams)
 9. [Activity Diagram: One Tick of LOOK](#9-activity-diagram-one-tick-of-look)
-10. [Scheduling and Dispatch Algorithms](#10-scheduling-and-dispatch-algorithms)
-11. [Design Patterns, Principles and Best Practices](#11-design-patterns-principles-and-best-practices)
-12. [Concurrency and Thread Safety](#12-concurrency-and-thread-safety)
-13. [Edge Cases and Cross-Questions](#13-edge-cases-and-cross-questions)
-14. [Going to Production](#14-going-to-production)
-15. [Design Decisions and Trade-offs](#15-design-decisions-and-trade-offs)
-16. [Interview Q&A](#16-interview-qa)
+10. [Data Flow Diagram: Calls to Stops](#10-data-flow-diagram-calls-to-stops)
+11. [Scheduling and Dispatch Algorithms](#11-scheduling-and-dispatch-algorithms)
+12. [Design Patterns, Principles and Best Practices](#12-design-patterns-principles-and-best-practices)
+13. [Concurrency and Thread Safety](#13-concurrency-and-thread-safety)
+14. [Edge Cases and Cross-Questions](#14-edge-cases-and-cross-questions)
+15. [Going to Production](#15-going-to-production)
+16. [Design Decisions and Trade-offs](#16-design-decisions-and-trade-offs)
+17. [Interview Q&A](#17-interview-qa)
     - [Q1. Why LOOK and not FCFS, SSTF or SCAN?](#q1-why-look-and-not-fcfs-sstf-or-scan)
     - [Q2. Can a request starve under LOOK?](#q2-can-a-request-starve-under-look)
     - [Q3. How do two `TreeSet`s implement LOOK?](#q3-how-do-two-treesets-implement-look)
@@ -40,9 +41,9 @@ The interviewer looks for three things: a correct **per-car scheduling algorithm
     - [Q14. How would you add a VIP or service mode?](#q14-how-would-you-add-a-vip-or-service-mode)
     - [Q15. The group controller crashes. Do the elevators stop?](#q15-the-group-controller-crashes-do-the-elevators-stop)
     - [Q16. How do you test elevator logic without real time?](#q16-how-do-you-test-elevator-logic-without-real-time)
-17. [Complexity](#17-complexity)
-18. [Interview Plan (60-90 min)](#18-interview-plan-60-90-min)
-19. [Project Structure and How to Run](#19-project-structure-and-how-to-run)
+18. [Complexity](#18-complexity)
+19. [Interview Plan (60-90 min)](#19-interview-plan-60-90-min)
+20. [Project Structure and How to Run](#20-project-structure-and-how-to-run)
 
 ---
 
@@ -203,7 +204,9 @@ sequenceDiagram
     A-)P: onDoorsOpened(1, 5)
 ```
 
-## 8. State Machine Diagram: Car
+## 8. State Machine Diagrams
+
+### Car
 
 ```mermaid
 stateDiagram-v2
@@ -222,6 +225,20 @@ stateDiagram-v2
     MOVING_DOWN --> MAINTENANCE : takeOutOfService
     MAINTENANCE --> IDLE : returnToService
 ```
+
+### Fire-service recall (per car)
+
+```mermaid
+stateDiagram-v2
+    [*] --> NORMAL
+    NORMAL --> TO_LOBBY : activateFireRecall, car away from the lobby
+    NORMAL --> PARKED_DOORS_OPEN : activateFireRecall, car already at the lobby
+    TO_LOBBY --> PARKED_DOORS_OPEN : reaches the lobby, doors open and stay open
+    TO_LOBBY --> NORMAL : clearFireRecall
+    PARKED_DOORS_OPEN --> NORMAL : clearFireRecall
+```
+
+NORMAL is the car state machine above. On recall the controller drops every queued hall call and each car clears its stops; a car with its doors open closes them at the next tick and heads down. While recall is active, hall buttons and car buttons are refused. A car in maintenance does not move.
 
 ## 9. Activity Diagram: One Tick of LOOK
 
@@ -247,7 +264,33 @@ flowchart TD
     rule -- no --> next(["Continue next tick"])
 ```
 
-## 10. Scheduling and Dispatch Algorithms
+## 10. Data Flow Diagram: Calls to Stops
+
+How button presses become stops, and how each car's movement feeds back into the next dispatch decision.
+
+```mermaid
+flowchart LR
+    hall([Hall buttons: floor, direction]) --> request["ElevatorController.requestElevator"]
+    recall[("Fire recall flag")] -- "refuse while active" --> request
+    request --> dispatch["DispatchStrategy: ETA from each car simulating its LOOK route"]
+    cars[("Car state: floor, direction, stops, load, in service")] --> dispatch
+    dispatch -- "chosen car" --> pending[("Car's pending hall calls")]
+    dispatch -- "no car can take it" --> unassigned[("Unassigned calls, retried every tick")]
+    unassigned --> dispatch
+    carbuttons([Car buttons: floor]) --> select["ElevatorController.selectFloor"]
+    select --> stops[("LookStops: stops above and below")]
+    pending --> stops
+    sensors([Load and door sensors]) -- "load, obstruction" --> step
+    tick([Simulation tick]) --> step["ElevatorCar.step: move a floor, open or close doors"]
+    stops --> step
+    step -- "new floor, direction, doors" --> cars
+    step -- "onFloorChanged, onDoorsOpened" --> displays["Floor displays and lanterns"]
+```
+
+- Dispatch reads each car's live state, so an assignment always reflects where the cars are now.
+- A hall call that no car can serve (every car full, in maintenance or recalled) waits in the unassigned queue instead of being lost.
+
+## 11. Scheduling and Dispatch Algorithms
 
 **Per car: LOOK** (the practical version of SCAN). Keep moving while there is any stop ahead; reverse only when nothing is left ahead. Two ordered sets make it O(log n):
 - `upStops`: car calls above the car plus UP hall calls.
@@ -267,7 +310,7 @@ So a passenger at floor 5 going DOWN is not picked up while the car goes up to 9
 
 **Starvation bound:** under LOOK any stop is reached within at most two sweeps, i.e. O(2·F) moves plus door time for stops in between, no matter how many new calls arrive.
 
-## 11. Design Patterns, Principles and Best Practices
+## 12. Design Patterns, Principles and Best Practices
 
 ### Design patterns
 
@@ -306,7 +349,7 @@ So a passenger at floor 5 going DOWN is not picked up while the car goes up to 9
 | Behaviour-level tests | Car calls 5, 2, 8 are served 2, 5, 8 | Tests read like the specification and survive refactoring. |
 | Concurrency stress test | 60 virtual threads press buttons while the ticker runs every millisecond | Proves every request is served and the building ends idle. |
 
-## 12. Concurrency and Thread Safety
+## 13. Concurrency and Thread Safety
 
 | Concern | Solution |
 |---|---|
@@ -318,7 +361,7 @@ So a passenger at floor 5 going DOWN is not picked up while the car goes up to 9
 
 `concurrentButtonPressesWhileRunningAreAllServed`: 60 virtual threads press landing and car buttons while the ticker runs every millisecond; the test asserts every requested floor got a door opening and the building ends idle.
 
-## 13. Edge Cases and Cross-Questions
+## 14. Edge Cases and Cross-Questions
 
 | # | Interviewer asks | Answer | Code / test |
 |---|---|---|---|
@@ -336,15 +379,15 @@ So a passenger at floor 5 going DOWN is not picked up while the car goes up to 9
 | 12 | Someone blocks the door / presses door-open. | `holdDoorsOpen` resets the door timer. | `overloadAndDoorSensorKeepDoorsOpen` |
 | 13 | Fire alarm. | All cars drop calls, go to the lobby, park with doors open; buttons disabled until cleared. | `fireRecallSendsEveryCarToTheLobbyWithDoorsOpen` |
 | 14 | Express car serves only floors 20-40. | `servesFloor`; ETA is infinite for floors outside the range; controller rejects floors nobody serves. | `ElevatorCar.estimateTicksTo`, `rejectsInvalidInput` |
-| 15 | Can a far-away call starve? | No: LOOK reaches any stop within two sweeps. | Section 10 |
+| 15 | Can a far-away call starve? | No: LOOK reaches any stop within two sweeps. | Section 11 |
 | 16 | A listener calls the controller from its callback. | Events fire after the car lock is released. | `ElevatorCar.fire` |
 | 17 | Morning rush: everyone at the lobby going up. | Park idle cars at the lobby, zoning (cars 1-2 serve low floors, 3-4 high), or destination dispatch. New `DispatchStrategy` plus an idle-parking policy. | Extension |
 | 18 | Prank: all buttons pressed in an empty car. | Clear car calls when the load sensor says empty, or double-press to cancel. | Extension |
 | 19 | Assigned car gets delayed (overload at a floor). | Periodically re-score open hall calls and move them if another car is much faster. | Extension |
-| 20 | Power failure or car stuck between floors. | Hardware safety: brakes engage; battery rescue drives to the nearest floor and opens doors. Software marks the car out of service. | Section 14 |
+| 20 | Power failure or car stuck between floors. | Hardware safety: brakes engage; battery rescue drives to the nearest floor and opens doors. Software marks the car out of service. | Section 15 |
 | 21 | Why ticks and not real time? | Deterministic tests and exact ETA. A real controller is event-driven by floor sensors, but the decisions (when to stop, where to go) are the same. | `ElevatorSimulation` |
 
-## 14. Going to Production
+## 15. Going to Production
 
 An elevator controller is an embedded, safety-critical system, not a web service. What changes:
 
@@ -354,7 +397,7 @@ An elevator controller is an embedded, safety-critical system, not a web service
 - **Destination dispatch** panels at the lobby: passengers enter destinations, the dispatcher groups passengers by destination, cutting stops per trip.
 - **Telemetry:** wait-time and travel-time percentiles feed tuning of the dispatch cost function; simulations with recorded traffic validate changes before deployment.
 
-## 15. Design Decisions and Trade-offs
+## 16. Design Decisions and Trade-offs
 
 No design is best in every setting. Each row records what this solution chose, what else was considered, why the choice fits these requirements, and what it costs or when the alternative wins.
 
@@ -387,7 +430,7 @@ No design is best in every setting. Each row records what this solution chose, w
 | Fire alarm | Drop all calls, go to the lobby, park with doors open | Keep serving | Matches fire-service recall rules | The building is unusable until the alarm clears |
 | Overload | Doors refuse to close | Warn only | Safety first | Someone has to step out |
 
-## 16. Interview Q&A
+## 17. Interview Q&A
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
@@ -463,7 +506,7 @@ They should not: each car controller keeps serving its own car calls (degraded m
 
 Drive `step()` manually and assert observable behaviour: the order of door openings, arrival ticks, and an idle building at the end. A stress test runs the real ticker every millisecond while 60 virtual threads press buttons, then checks every requested floor was served.
 
-## 17. Complexity
+## 18. Complexity
 
 | Operation | Time |
 |---|---|
@@ -473,7 +516,7 @@ Drive `step()` manually and assert observable behaviour: the order of door openi
 | Dispatch one hall call | O(C · F · log S) for C cars |
 | Memory | O(C · F) |
 
-## 18. Interview Plan (60-90 min)
+## 19. Interview Plan (60-90 min)
 
 | Minutes | Focus |
 |---|---|
@@ -485,7 +528,7 @@ Drive `step()` manually and assert observable behaviour: the order of door openi
 | 60-75 | Concurrency: locks, lock order, listeners outside locks. |
 | 75-90 | Edge cases: maintenance, overload, door sensor, fire recall, rush hour, starvation. |
 
-## 19. Project Structure and How to Run
+## 20. Project Structure and How to Run
 
 ```
 elevator-system/

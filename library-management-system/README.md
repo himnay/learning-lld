@@ -17,13 +17,14 @@ Interviewers use this problem to test **modelling** (title vs physical copy, loa
 7. [Sequence Diagram: Return With a Waiting Reservation](#7-sequence-diagram-return-with-a-waiting-reservation)
 8. [State Machine Diagrams](#8-state-machine-diagrams)
 9. [Activity Diagram: Checkout](#9-activity-diagram-checkout)
-10. [Search Design](#10-search-design)
-11. [Design Patterns, Principles and Best Practices](#11-design-patterns-principles-and-best-practices)
-12. [Concurrency and Thread Safety](#12-concurrency-and-thread-safety)
-13. [Edge Cases and Cross-Questions](#13-edge-cases-and-cross-questions)
-14. [Scaling to Production](#14-scaling-to-production)
-15. [Design Decisions and Trade-offs](#15-design-decisions-and-trade-offs)
-16. [Interview Q&A](#16-interview-qa)
+10. [Data Flow Diagram: Loans, Fines and Reservations](#10-data-flow-diagram-loans-fines-and-reservations)
+11. [Search Design](#11-search-design)
+12. [Design Patterns, Principles and Best Practices](#12-design-patterns-principles-and-best-practices)
+13. [Concurrency and Thread Safety](#13-concurrency-and-thread-safety)
+14. [Edge Cases and Cross-Questions](#14-edge-cases-and-cross-questions)
+15. [Scaling to Production](#15-scaling-to-production)
+16. [Design Decisions and Trade-offs](#16-design-decisions-and-trade-offs)
+17. [Interview Q&A](#17-interview-qa)
     - [Q1. Why separate `Book` and `BookItem`?](#q1-why-separate-book-and-bookitem)
     - [Q2. Why is a reservation per title and not per copy?](#q2-why-is-a-reservation-per-title-and-not-per-copy)
     - [Q3. Why are membership limits an enum instead of member subclasses?](#q3-why-are-membership-limits-an-enum-instead-of-member-subclasses)
@@ -41,9 +42,9 @@ Interviewers use this problem to test **modelling** (title vs physical copy, loa
     - [Q15. How would e-books with limited licences fit in?](#q15-how-would-e-books-with-limited-licences-fit-in)
     - [Q16. What if the daily hold-expiry job runs twice, or while a member is collecting the book?](#q16-what-if-the-daily-hold-expiry-job-runs-twice-or-while-a-member-is-collecting-the-book)
     - [Q17. How did you test the race for the last copy?](#q17-how-did-you-test-the-race-for-the-last-copy)
-17. [Complexity](#17-complexity)
-18. [Interview Plan (60-90 min)](#18-interview-plan-60-90-min)
-19. [Project Structure and How to Run](#19-project-structure-and-how-to-run)
+18. [Complexity](#18-complexity)
+19. [Interview Plan (60-90 min)](#19-interview-plan-60-90-min)
+20. [Project Structure and How to Run](#20-project-structure-and-how-to-run)
 
 ---
 
@@ -310,7 +311,35 @@ flowchart TD
     fulfil --> done
 ```
 
-## 10. Search Design
+## 10. Data Flow Diagram: Loans, Fines and Reservations
+
+How catalogue, loan, fine and reservation data move between the desk, the stores and the notifications.
+
+```mermaid
+flowchart LR
+    librarian([Librarian]) -- "books, copies" --> catalog[("Catalogue: books, inverted index of title and author words")]
+    member([Member]) -- "query" --> search["Catalog.search: prefix match on words"]
+    catalog --> search
+    search -- "books, copies on the shelf" --> member
+    member -- "member id, barcode" --> checkout["LibraryService.checkout"]
+    members[("Members: tier limits, expiry, suspension, unpaid fines")] -- "allowed?" --> checkout
+    checkout -- "loan with due date" --> loans[("Active loans by barcode")]
+    checkout -- "copy ON_LOAN" --> copies[("Copies and their status")]
+    member -- "barcode" --> giveback["LibraryService.returnItem"]
+    loans --> giveback
+    giveback -- "due date, return date" --> fines["FinePolicy: per day late after grace, capped"]
+    fines -- "fine" --> members
+    giveback -- "anyone waiting?" --> queues[("Reservation queue per ISBN, FIFO")]
+    member -- "reserve a title" --> queues
+    queues -- "head of the queue" --> shelf["Hold shelf: copy kept for a few days"]
+    shelf -- "onHoldReady" --> notify["Listeners: email, SMS"]
+    jobs([Daily jobs]) -- "expired holds, due soon, overdue" --> notify
+```
+
+- Fines are worked out once, at return, from the due date and the return date, and added to the member's unpaid total, which checkout reads to block borrowers who owe too much.
+- A returned copy goes to the hold shelf for the first member in the queue rather than back on the open shelf.
+
+## 11. Search Design
 
 - Every word of title, authors and subject is indexed twice: `any:martin` and `author:martin`.
 - The index is a `ConcurrentSkipListMap`, so a prefix query is a range scan: `subMap("any:mar", "any:mar￿")`. That gives search-as-you-type ("rob mart" finds Robert C. Martin).
@@ -319,7 +348,7 @@ flowchart TD
 - An ISBN with or without hyphens is a direct lookup.
 - In production this becomes Elasticsearch/OpenSearch with an edge n-gram analyser, fed from catalog change events.
 
-## 11. Design Patterns, Principles and Best Practices
+## 12. Design Patterns, Principles and Best Practices
 
 ### Design patterns
 
@@ -360,7 +389,7 @@ flowchart TD
 | Idempotent daily jobs | Hold expiry and reminders re-check state per item | Safe to re-run after a crash or to overlap with the desk. |
 | Race tests | 50 threads for the last copy; 10 concurrent titles for a 3-loan member | Proves both locking layers. |
 
-## 12. Concurrency and Thread Safety
+## 13. Concurrency and Thread Safety
 
 | Concern | Mechanism |
 |---|---|
@@ -373,7 +402,7 @@ flowchart TD
 
 Only one ISBN lock is ever held at a time, so lock ordering between titles is never an issue.
 
-## 13. Edge Cases and Cross-Questions
+## 14. Edge Cases and Cross-Questions
 
 | # | Interviewer asks | Answer | Test |
 |---|---|---|---|
@@ -404,7 +433,7 @@ Only one ISBN lock is ever held at a time, so lock ordering between titles is ne
 | 25 | Multiple branches. | Extension: `branchId` on copy, pickup branch on reservation, transfer state `IN_TRANSIT`. | Extension |
 | 26 | Member closes account with books out. | Extension: allowed only with no active loans and zero balance (like `removeMember` in Splitwise). | Extension |
 
-## 14. Scaling to Production
+## 15. Scaling to Production
 
 ```sql
 CREATE TABLE book_item (barcode VARCHAR PRIMARY KEY, isbn VARCHAR NOT NULL, status VARCHAR NOT NULL, version INT NOT NULL);
@@ -424,7 +453,7 @@ CREATE UNIQUE INDEX one_open_reservation ON reservation (isbn, member_id) WHERE 
 - **Notifications** via a transactional outbox.
 - **Search** in Elasticsearch, updated from catalog events.
 
-## 15. Design Decisions and Trade-offs
+## 16. Design Decisions and Trade-offs
 
 No design is best in every setting. Each row records what this solution chose, what else was considered, why the choice fits these requirements, and what it costs or when the alternative wins.
 
@@ -460,7 +489,7 @@ No design is best in every setting. Each row records what this solution chose, w
 | Normalisation | Lower case + NFD accent folding | Exact match | "garcia" finds "García" | Language-specific folding (German ß, Turkish dotless i) needs a real analyser |
 | Multi-term queries | AND | OR with relevance ranking | Precise results; early exit on an empty intersection | No partial matches |
 
-## 16. Interview Q&A
+## 17. Interview Q&A
 
 Follow-up questions an interviewer typically asks once the design is on the board. Try answering before reading the answer.
 
@@ -542,7 +571,7 @@ Each expiry re-checks the reservation and copy under the ISBN lock. A hold colle
 
 50 virtual threads wait on a latch, then try to check out the same title with one copy. Exactly one succeeds, and the copy is on loan once.
 
-## 17. Complexity
+## 18. Complexity
 
 | Operation | Time |
 |---|---|
@@ -551,7 +580,7 @@ Each expiry re-checks the reservation and copy under the ISBN lock. A hold colle
 | Search (t terms) | O(Σ matching postings) per term, intersected |
 | Expire holds job | O(ready holds) |
 
-## 18. Interview Plan (60-90 min)
+## 19. Interview Plan (60-90 min)
 
 | Minutes | Focus |
 |---|---|
@@ -562,7 +591,7 @@ Each expiry re-checks the reservation and copy under the ISBN lock. A hold colle
 | 55-70 | Concurrency: last copy race, member limit with CAS, lock ordering. |
 | 70-90 | Search index, production schema, branches and holidays. |
 
-## 19. Project Structure and How to Run
+## 20. Project Structure and How to Run
 
 ```
 library-management-system/
