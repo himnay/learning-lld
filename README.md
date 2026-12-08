@@ -11,7 +11,7 @@ There is no single "correct" design for any of these problems. Every README stat
 | # | Problem | Module | Key concepts | Status |
 |---|---|---|---|---|
 | 1 | Parking Lot System | [parking-lot-system](parking-lot-system/) | Lock-free spot allocation (skip-list pools + CAS), pricing strategies and decorators, versioned tariffs, idempotent payments | ✅ Done |
-| 2 | Movie Ticket Booking System | [movie-ticket-booking-system](movie-ticket-booking-system/) | Per-seat TTL locks, ordered multi-seat locking with rollback, hold/confirm, compensation (refund), tiered refunds | ⏳ Planned |
+| 2 | Movie Ticket Booking System | [movie-ticket-booking-system](movie-ticket-booking-system/) | Per-seat TTL locks, ordered multi-seat locking with rollback, hold/confirm, compensation (refund), tiered refunds | ✅ Done |
 | 3 | Elevator System | [elevator-system](elevator-system/) | LOOK scheduling, ETA dispatch by simulation, fire recall and maintenance modes, lock ordering | ⏳ Planned |
 | 4 | Splitwise / Expense Sharing System | [splitwise-expense-sharing-system](splitwise-expense-sharing-system/) | Exact money allocation (largest remainder), append-only ledger, greedy vs optimal (bitmask DP) debt simplification | ⏳ Planned |
 | 5 | Library Management System | [library-management-system](library-management-system/) | Per-ISBN locking, FIFO reservations with holds, fines, inverted-index prefix search | ⏳ Planned |
