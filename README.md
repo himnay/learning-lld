@@ -19,7 +19,7 @@ There is no single "correct" design for any of these problems. Every README stat
 | 7 | Chat Application | [chat-application](chat-application/) | Per-conversation sequence numbers, idempotent sends, read receipts, cursor sync, multi-device delivery | ✅ Done |
 | 8 | Food Delivery System | [food-delivery-system](food-delivery-system/) | Order state machine, spatial index for partner matching, atomic assignment, coupons, idempotent orders | ✅ Done |
 | 9 | ATM System | [atm-system](atm-system/) | State pattern, cash dispensing (greedy + DP), PIN hashing and lockout, hold/confirm/reverse with the bank | ✅ Done |
-| 10 | Hotel Management System | [hotel-management-system](hotel-management-system/) | Date-range availability, overbooking control, dynamic pricing, cancellation policies, housekeeping | ⏳ Planned |
+| 10 | Hotel Management System | [hotel-management-system](hotel-management-system/) | Nightly inventory per room type, holds with idempotent retries, dynamic pricing pipeline, cancellation tiers, overbooking with upgrades and relocation, night audit, housekeeping priority | ✅ Done |
 | 11 | Ride-Sharing System | [ride-sharing-system](ride-sharing-system/) | Geospatial matching, sequential driver offers, surge pricing per cell, ride state machine | ⏳ Planned |
 | 12 | Shopping Cart System | [shopping-cart-system](shopping-cart-system/) | Promotion engine, coupon stacking rules, guest-to-user cart merge, optimistic versioning | ⏳ Planned |
 | 13 | File Storage System (Google Drive) | [file-storage-system-google-drive](file-storage-system-google-drive/) | Composite tree, content-addressed chunks with dedup, versions, inherited permissions, quotas, trash | ⏳ Planned |

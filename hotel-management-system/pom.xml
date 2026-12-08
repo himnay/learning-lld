@@ -12,7 +12,7 @@
 
     <artifactId>hotel-management-system</artifactId>
     <name>Hotel Management System</name>
-    <description>Hotel management with interval-based availability, dynamic pricing, cancellation policies and housekeeping.</description>
+    <description>Hotel management with nightly room-type inventory, holds, dynamic pricing, cancellation policies, overbooking, night audit and housekeeping.</description>
 
     <properties>
         <exec.mainClass>com.lld.hotel.HotelManagementDemo</exec.mainClass>
