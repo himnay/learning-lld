@@ -875,7 +875,7 @@ No thread can wait for a lock held by a thread that waits for one of its own, so
 
 **Why a lock per flight.** Most bookings touch one or two flights, so independent flights sell in parallel, and a booking only blocks the flights it touches. A single global lock would be simpler but would serialise every sale in the airline. Optimistic versions per flight would also work and suit low contention; locks make the "all flights or none" step obvious.
 
-**`ReentrantLock` rather than `synchronized`.** Locks are taken in loops and released in reverse, nested through helpers, and checked with `isHeldByCurrentThread()` by `guard()`. In Java 21 they also do not pin virtual threads.
+**`ReentrantLock` rather than `synchronized`.** Locks are taken in loops and released in reverse, nested through helpers, and checked with `isHeldByCurrentThread()` by `guard()`. Virtual-thread pinning is not a factor: since JDK 24, `synchronized` does not pin either.
 
 **Search is not a snapshot.** Each flight is read under its own lock as the walk reaches it, so an answer may be slightly stale by the time the traveller books. Booking prices everything again under the locks, and the price check catches the difference.
 

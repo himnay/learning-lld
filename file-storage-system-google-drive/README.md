@@ -794,7 +794,7 @@ There is no cycle, so there is no deadlock.
 - a metadata change takes microseconds;
 - in production the tree is split by owner or shared drive, with the same rule inside each part.
 
-**Virtual threads.** In Java 21, a virtual thread is pinned to its carrier thread while inside `synchronized`. The critical sections here are short and never wait on I/O, so pinning costs little (JDK 24 removes it).
+**Virtual threads.** `synchronized` does not pin a virtual thread to its carrier on Java 27 (fixed in JDK 24, JEP 491). The critical sections here are also short and never wait on I/O.
 
 **What the stress test checks.** Twelve workers do 60 random steps each, as three people:
 - uploads, and edits from the version just read (some become conflicted copies);

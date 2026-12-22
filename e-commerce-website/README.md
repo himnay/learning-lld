@@ -808,7 +808,7 @@ flowchart LR
 
 **Why a lock per product.** All-or-nothing across a cart is easy to see: lock the products, check them all, hold them all. Independent products sell in parallel. A hot product serialises its buyers, which is why flash sales bypass this path with claims. Optimistic versions per stock row would also work (and do in production, as conditional updates).
 
-**Why `ReentrantLock`.** Locks are taken in loops and released in reverse, `tryLock` lets recovery skip busy sagas, and in Java 21 they do not pin virtual threads.
+**Why `ReentrantLock`.** Locks are taken in loops and released in reverse, `tryLock` lets recovery skip busy sagas, and either choice is safe with virtual threads (since JDK 24, `synchronized` no longer pins them).
 
 **What the stress test checks.** Eight threads each run 150 random steps: checkouts (some with declined cards), flash-sale claims and checkouts, picking, shipping, deliveries, missing items, cancellations, returns, and sweeps with the clock moving. More than 40 orders must be placed, so the run means something. Afterwards:
 - no worker stopped on an unexpected exception, and none deadlocked;

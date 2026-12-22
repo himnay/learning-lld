@@ -1,6 +1,6 @@
-# Low-Level Design Interview Problems (Java 21)
+# Low-Level Design Interview Problems (Java 27)
 
-Eighteen classic **low-level design (LLD)** interview problems, each solved as its own Maven module with production-style Java 21 code, tests that prove the tricky cases, a runnable demo, and a README written for a **60-90 minute FAANG-style interview**: requirements, diagrams, concurrency, edge cases, design decisions with their trade-offs, and an interview Q&A.
+Eighteen classic **low-level design (LLD)** interview problems, each solved as its own Maven module with production-style Java 27 code, tests that prove the tricky cases, a runnable demo, and a README written for a **60-90 minute FAANG-style interview**: requirements, diagrams, concurrency, edge cases, design decisions with their trade-offs, and an interview Q&A.
 
 There is no single "correct" design for any of these problems. Every README states the choices made, the alternatives, why each choice fits the stated requirements, and when the alternative would win.
 
@@ -60,7 +60,7 @@ Each module README follows the same structure, so they are easy to compare:
 
 ## Tech Stack and Conventions
 
-- **Java 21 (LTS)**: records, sealed interfaces with pattern-matching `switch`, virtual threads, `java.time`.
+- **Java 27**: records, sealed interfaces with pattern-matching `switch`, virtual threads, `java.time`.
 - **Maven** multi-module reactor; one module per problem, no dependencies between modules.
 - **JUnit 5 + AssertJ**. No mocking framework: tests use small hand-written fakes and a controllable `Clock`, which keeps them readable and deterministic.
 - **Concurrency tests** start many virtual threads behind a `CountDownLatch` "start gun" and assert the invariants (no double booking, exact balances, one winner).
@@ -71,7 +71,7 @@ Each module README follows the same structure, so they are easy to compare:
 
 ## Build, Test and Run
 
-Requirements: JDK 21 or newer, Maven 3.9+.
+Requirements: JDK 27 or newer, Maven 3.9+.
 
 ```bash
 # build and test everything
