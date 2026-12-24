@@ -18,12 +18,14 @@ import java.time.Instant;
 import java.util.Optional;
 
 /**
- * The worker step: claim, re-check the user's current preferences, quiet hours, rate limit, send
+ * The worker step: claim, re-check the user's current preferences and address, quiet hours, rate limit, send
  * through the router, then record the outcome. Any number of threads may call {@link #processNext}.
  */
 final class Dispatcher {
 
     interface Callbacks {
+        boolean isSuppressed(String address);
+
         void sent(Delivery delivery);
 
         void finished(Delivery delivery);
@@ -77,6 +79,11 @@ final class Dispatcher {
             finish(delivery, token, DeliveryStatus.SUPPRESSED, "user opted out");
             return;
         }
+        if (!profile.addresses(delivery.channel()).contains(delivery.address())
+                || callbacks.isSuppressed(delivery.address())) {
+            finish(delivery, token, DeliveryStatus.SUPPRESSED, "address no longer in use");
+            return;
+        }
         boolean urgent = delivery.priority() == Priority.CRITICAL || delivery.category() == Category.SECURITY;
         if (!urgent && delivery.channel().interruptive() && profile.quietHours() != null) {
             Instant allowed = profile.quietHours().nextAllowed(now, profile.zone());
@@ -85,7 +92,7 @@ final class Dispatcher {
                 return;
             }
         }
-        if (delivery.priority() != Priority.CRITICAL) {
+        if (delivery.priority() != Priority.CRITICAL && !delivery.passedRateLimit()) {
             Duration wait = rateLimiter.tryAcquire(delivery.userId(), delivery.channel(), now);
             if (!wait.isZero()) {
                 if (delivery.priority() == Priority.LOW) {
@@ -95,9 +102,16 @@ final class Dispatcher {
                 }
                 return;
             }
+            delivery.passRateLimit(); // retries are the same message: they don't count again
+        }
+        Optional<ChannelRouter.Routed> answer = router.send(delivery);
+        if (answer.isEmpty()) {
+            // Nobody was called, so this is no attempt. Wait as long as the policy ever waits.
+            requeue(delivery, token, clock.instant().plus(backoff.delayFor(maxAttempts)), "every provider is cut off");
+            return;
         }
         int attempt = delivery.recordAttempt();
-        ChannelRouter.Routed routed = router.send(delivery);
+        ChannelRouter.Routed routed = answer.get();
         switch (routed.result()) {
             case SendResult.Sent sent -> {
                 if (delivery.markSent(token, routed.provider(), sent.providerMessageId())) {
@@ -116,7 +130,8 @@ final class Dispatcher {
                         callbacks.deadLettered(delivery);
                     }
                 } else {
-                    requeue(delivery, token, now.plus(backoff.delayFor(attempt)), failure.reason());
+                    // Not from "now": the call may have taken longer than the pause.
+                    requeue(delivery, token, clock.instant().plus(backoff.delayFor(attempt)), failure.reason());
                 }
             }
         }

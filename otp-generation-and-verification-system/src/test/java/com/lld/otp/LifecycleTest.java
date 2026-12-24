@@ -39,7 +39,7 @@ class LifecycleTest {
         assertThat(swept).isEqualTo(1);
         assertThat(t.codes.size()).isZero();
         assertThat(t.system.courier().receipts(first.id())).isEmpty();
-        assertThat(t.codes.verify(first.id(), "123456", IP).outcome()).isEqualTo(Outcome.EXPIRED);
+        assertThat(t.codes.verify(first.id(), Purpose.LOGIN, "123456", IP).outcome()).isEqualTo(Outcome.EXPIRED);
         assertThat(t.codes.send(request).id()).isNotEqualTo(first.id());
         t.assertConsistent();
     }

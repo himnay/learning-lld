@@ -53,9 +53,7 @@ public final class ElevatorController {
         if (fireRecall) {
             throw new IllegalStateException("Fire recall active: hall buttons are disabled");
         }
-        if (cars.stream().noneMatch(car -> car.servesFloor(floor))) {
-            throw new IllegalArgumentException("No car serves floor " + floor);
-        }
+        requireServed(floor);
         for (ElevatorCar car : cars) {
             if (car.hasPendingHallCall(call)) {
                 return Optional.of(car);
@@ -95,8 +93,9 @@ public final class ElevatorController {
         retryUnassigned();
     }
 
-    /** Fire alarm: every car goes to the lobby and parks with doors open; queued calls are dropped. */
+    /** Fire alarm: every car goes to the lobby, or as near as it can, and parks with doors open; queued calls are dropped. */
     public synchronized void activateFireRecall(int lobbyFloor) {
+        requireServed(lobbyFloor);
         fireRecall = true;
         unassigned.clear();
         cars.forEach(car -> car.emergencyRecall(lobbyFloor));
@@ -125,6 +124,12 @@ public final class ElevatorController {
             throw new IllegalArgumentException("Unknown car " + carId);
         }
         return car;
+    }
+
+    private void requireServed(int floor) {
+        if (cars.stream().noneMatch(car -> car.servesFloor(floor))) {
+            throw new IllegalArgumentException("No car serves floor " + floor);
+        }
     }
 
     private synchronized void retryUnassigned() {

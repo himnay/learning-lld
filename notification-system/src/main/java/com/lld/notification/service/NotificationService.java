@@ -334,6 +334,11 @@ public final class NotificationService implements AutoCloseable {
 
     private final class Tracker implements Dispatcher.Callbacks {
         @Override
+        public boolean isSuppressed(String address) {
+            return suppressedAddresses.contains(address);
+        }
+
+        @Override
         public void sent(Delivery delivery) {
             byProviderMessageId.put(delivery.providerMessageId(), delivery);
             notifyListeners(delivery);

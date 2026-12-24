@@ -105,10 +105,6 @@ public final class InventoryService {
         return warehouse;
     }
 
-    public AllocationStrategy strategy() {
-        return strategy;
-    }
-
     /** Goods arrive at a warehouse: a delivery from a supplier, or a return fit to sell again. */
     public void receive(String sku, String warehouseId, int quantity) {
         positive(quantity);

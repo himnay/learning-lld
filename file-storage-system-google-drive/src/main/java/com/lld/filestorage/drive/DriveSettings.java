@@ -27,8 +27,4 @@ public record DriveSettings(int keepVersions, Duration trashLifetime, Duration u
         return new DriveSettings(versions, trashLifetime, uploadLifetime, garbageGracePeriod, maxChunkSize,
                 maxNameLength);
     }
-
-    public DriveSettings withMaxChunkSize(int bytes) {
-        return new DriveSettings(keepVersions, trashLifetime, uploadLifetime, garbageGracePeriod, bytes, maxNameLength);
-    }
 }

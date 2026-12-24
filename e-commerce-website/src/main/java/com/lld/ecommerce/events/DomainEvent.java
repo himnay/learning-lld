@@ -25,7 +25,7 @@ public sealed interface DomainEvent {
     }
 
     /** Units cancelled before shipping: by the customer, or by the shop when they could not be found anywhere. */
-    record LinesCancelled(String orderId, String customerId, Map<String, Integer> units, Money value, boolean wholeOrder,
+    record LinesCancelled(String orderId, String customerId, Map<String, Integer> units, boolean wholeOrder,
                           boolean byShop) implements DomainEvent {
         public LinesCancelled {
             units = ordered(units);
@@ -62,9 +62,9 @@ public sealed interface DomainEvent {
             implements DomainEvent {
     }
 
-    /** The items are back. {@code value} is what they cost; how much of it goes back on the card is the payment side's call. */
+    /** The items are back. How much money goes back on the card is the payment side's call. */
     record ReturnReceived(String orderId, String customerId, String returnId, String sku, int quantity, boolean restocked,
-                          Money value, String authorizationId) implements DomainEvent {
+                          String authorizationId) implements DomainEvent {
     }
 
     /** {@code amount} went back on the card; {@code forgiven} was never charged (the capture failed), so it is no longer owed. */

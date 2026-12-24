@@ -7,6 +7,7 @@ import com.lld.bookstore.order.Order;
 import com.lld.bookstore.order.OrderLine;
 import com.lld.bookstore.order.OutOfStockException;
 import com.lld.bookstore.order.PaymentDeclinedException;
+import com.lld.bookstore.order.PaymentUnavailableException;
 import com.lld.bookstore.order.StockLevel;
 import com.lld.bookstore.support.TestStore;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +36,7 @@ import static com.lld.bookstore.support.TestStore.STARS_EB;
 import static com.lld.bookstore.support.TestStore.STARS_PB;
 import static com.lld.bookstore.support.TestStore.TIDE_EB;
 import static com.lld.bookstore.support.TestStore.TIDE_PB;
+import static com.lld.bookstore.support.TestStore.WINTER_EB;
 import static com.lld.bookstore.support.TestStore.money;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -404,5 +406,71 @@ class OrderTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("When the answer to a checkout charge is lost, the money goes back, and trying again charges once")
+    void aLostAnswerAtCheckoutGivesTheMoneyBack() {
+        // Given
+        List<CartItem> cart = List.of(CartItem.of(ORCHARD_PB));
+        t.payments.failNext(1, true);
+        t.payments.setRefundsDown(true);
+        assertThatThrownBy(() -> t.store.orders.checkout("k1", "ann", cart, false)).isInstanceOf(PaymentUnavailableException.class);
+
+        // When
+        t.payments.setRefundsDown(false);
+        t.store.orders.retryRefunds();
+
+        // Then
+        assertThat(t.payments.net()).isEqualTo(Money.ZERO);
+        Order order = t.store.orders.checkout("k1", "ann", cart, false);
+        assertThat(t.payments.net()).isEqualTo(order.checkoutCharged());
+    }
+
+    @Test
+    @DisplayName("When the processor is down, a cancellation and an e-book return still go through, and the refunds follow")
+    void refundsFollowWhenTheProcessorIsBack() {
+        // Given
+        t.buy("x", false, new CartItem(TIDE_PB, 2));
+        Order ann = t.buy("ann", TIDE_PB, ORCHARD_EB);
+        Order bob = t.buy("bob", true, CartItem.of(TIDE_PB));
+        t.payments.setRefundsDown(true);
+
+        // When
+        t.store.orders.cancel(ann.id(), TIDE_PB);
+        t.store.orders.returnEbook(ann.id(), ORCHARD_EB);
+
+        // Then
+        assertThat(ann.line(TIDE_PB).status()).isEqualTo(CANCELLED);
+        assertThat(bob.line(TIDE_PB).status()).isEqualTo(READY_TO_SHIP);
+        assertThat(t.notifier.last("bob")).contains("is in stock and will ship soon");
+        assertThat(t.store.orders.check()).isNotEmpty(); // three refunds are open: the book, its shipping, the e-book
+
+        // When
+        t.payments.setRefundsDown(false);
+
+        // Then
+        assertThat(t.store.orders.retryRefunds()).isZero();
+        assertThat(t.payments.net()).isEqualTo(t.store.orders.netTaken());
+        assertThat(t.store.orders.check()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A mail server that is down does not undo an order: retrying the checkout finds it, and its preorder is charged on release")
+    void aFailingNotifierDoesNotUndoAnOrder() {
+        // Given
+        List<CartItem> cart = List.of(CartItem.of(ORCHARD_PB), CartItem.of(WINTER_EB));
+        t.notifier.goDown();
+
+        // When
+        Order order = t.store.orders.checkout("k1", "ann", cart, false);
+        Order again = t.store.orders.checkout("k1", "ann", cart, false);
+        t.release();
+
+        // Then
+        assertThat(again).isSameAs(order);
+        assertThat(order.line(WINTER_EB).status()).isEqualTo(DELIVERED);
+        assertThat(t.payments.attempts()).isEqualTo(2); // checkout and release
+        assertThat(t.store.orders.check()).isEmpty();
     }
 }

@@ -46,7 +46,7 @@ public final class NotificationSystemDemo {
                 .register(new InAppProvider(inbox, clock));
         NotificationService service = NotificationService.builder(clock, users, templates, router)
                 .backoff(ExponentialBackoff.withoutJitter(Duration.ofSeconds(2), Duration.ofMinutes(5)))
-                .maxAttempts(4)
+                .maxAttempts(3)
                 .rateLimiter(new RateLimiter(Map.of(Channel.SMS, new RateLimiter.Limit(3, Duration.ofHours(1)))))
                 .build();
         service.addListener(NotificationSystemDemo::print);
@@ -81,11 +81,11 @@ public final class NotificationSystemDemo {
         service.dispatchDue();
         System.out.println("   sms-primary calls: " + smsPrimary.calls() + ", circuit " + router.breakerState("sms-primary"));
 
-        section("4. Email outage: retries after 2s, 4s, 8s, then the dead-letter queue, then a redrive");
+        section("4. Email outage: retries after 2s and 4s, then the dead-letter queue, then a redrive");
         email.setDown(true);
         Notification receipt = service.send(NotificationRequest.builder("receipt-42", Category.TRANSACTIONAL, "order-shipped")
                 .to("asha").via(Channel.EMAIL).var("orderId", "42").priority(Priority.NORMAL).build());
-        for (int delay : new int[] {0, 2, 4, 8}) {
+        for (int delay : new int[] {0, 2, 4}) {
             clock.advance(Duration.ofSeconds(delay));
             service.dispatchDue();
         }

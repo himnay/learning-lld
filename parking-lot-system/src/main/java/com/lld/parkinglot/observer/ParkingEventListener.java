@@ -1,6 +1,6 @@
 package com.lld.parkinglot.observer;
 
-import com.lld.parkinglot.model.ParkingSpot;
+import com.lld.parkinglot.model.ParkingFloor;
 import com.lld.parkinglot.model.Receipt;
 import com.lld.parkinglot.model.Ticket;
 
@@ -13,11 +13,7 @@ public interface ParkingEventListener {
     default void onVehicleExited(Ticket ticket, Receipt receipt) {
     }
 
-    /** @param wasFree true if the bay left the free pool right away (it was empty). */
-    default void onSpotOutOfService(ParkingSpot spot, boolean wasFree) {
-    }
-
-    /** @param nowFree true if the bay went straight back into the free pool. */
-    default void onSpotBackInService(ParkingSpot spot, boolean nowFree) {
+    /** The number of free bays on this floor changed for another reason, such as maintenance. */
+    default void onAvailabilityChanged(ParkingFloor floor) {
     }
 }

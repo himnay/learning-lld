@@ -205,13 +205,18 @@ public final class Atm {
 
     public Set<Service> availableServices() {
         Set<Service> services = EnumSet.of(Service.BALANCE, Service.TRANSFER, Service.STATEMENT, Service.CHANGE_PIN);
-        if (dispenser.isAvailable()) {
-            services.add(Service.WITHDRAW);
+        lock.lock();
+        try {
+            if (dispenser.isAvailable()) {
+                services.add(Service.WITHDRAW);
+            }
+            if (deposits.isAvailable()) {
+                services.add(Service.DEPOSIT);
+            }
+            return services;
+        } finally {
+            lock.unlock();
         }
-        if (deposits.isAvailable()) {
-            services.add(Service.DEPOSIT);
-        }
-        return services;
     }
 
     public List<JournalEntry> journal() {

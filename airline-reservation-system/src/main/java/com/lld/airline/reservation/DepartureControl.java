@@ -79,8 +79,7 @@ public final class DepartureControl {
             Instant now = reservations.clock().instant();
             Instant departure = flight.flight().departure();
             AirlineSettings settings = reservations.settings();
-            if (flight.status() != FlightStatus.SCHEDULED || segment.status != CouponStatus.OPEN
-                    || !now.isBefore(departure.minus(settings.checkInCloses()))) {
+            if (segment.status != CouponStatus.OPEN || !reservations.changesOpen(flight)) {
                 throw new ReservationException("Check-in for flight " + number + " has closed");
             }
             if (now.isBefore(departure.minus(settings.checkInOpens()))) {

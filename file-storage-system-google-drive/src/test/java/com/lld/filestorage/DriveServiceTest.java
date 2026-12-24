@@ -41,7 +41,9 @@ import java.util.stream.IntStream;
 
 import static com.lld.filestorage.sync.ChangeKind.MOVED;
 import static com.lld.filestorage.sync.ChangeKind.RENAMED;
+import static com.lld.filestorage.sync.ChangeKind.RESTORED;
 import static com.lld.filestorage.sync.ChangeKind.SHARED;
+import static com.lld.filestorage.sync.ChangeKind.TRASHED;
 import static com.lld.filestorage.sync.ChangeKind.UNSHARED;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -577,6 +579,21 @@ class DriveServiceTest {
     }
 
     @Test
+    @DisplayName("Removing someone's access withdraws an ownership offer, so sharing with them again does not revive it")
+    void removingAccessWithdrawsAnOwnershipOffer() {
+        UploadResult doc = upload(alice, alice.rootFolderId(), "doc.txt", "doc");
+        drive.share(alice.id(), doc.fileId(), bob.id(), Role.VIEWER);
+        drive.offerOwnership(alice.id(), doc.fileId(), bob.id());
+
+        drive.unshare(alice.id(), doc.fileId(), bob.id());
+        drive.share(alice.id(), doc.fileId(), bob.id(), Role.VIEWER);
+
+        assertThatThrownBy(() -> drive.acceptOwnership(bob.id(), doc.fileId()))
+                .hasMessage("You have not been offered this item");
+        assertThat(drive.roleOf(alice.id(), doc.fileId())).contains(Role.OWNER);
+    }
+
+    @Test
     @DisplayName("A link lets anyone download what it covers until it is replaced or removed, and joining with it adds a grant everyone can see")
     void linksGiveAccessUntilRemoved() {
         // Given
@@ -794,7 +811,58 @@ class DriveServiceTest {
         assertThat(drive.check()).isEmpty();
     }
 
+    @Test
+    @DisplayName("Emptying the trash counts every item in it once, also one trashed before the folder around it")
+    void emptyingTheTrashCountsNestedItemsOnce() {
+        for (int i = 0; i < 10; i++) {
+            String folder = drive.createFolder(alice.id(), alice.rootFolderId(), "Folder " + i);
+            UploadResult inside = upload(alice, folder, "inside.txt", "inside");
+            drive.moveToTrash(alice.id(), inside.fileId());
+            drive.moveToTrash(alice.id(), folder);
+        }
+
+        int listed = drive.trashOf(alice.id()).size();
+        int purged = drive.emptyTrash(alice.id());
+
+        assertThat(listed).isEqualTo(20);
+        assertThat(purged).isEqualTo(20);
+        assertThat(drive.check()).isEmpty();
+    }
+
     // ------------------------------------------------------------------ sync and storage
+
+    @Test
+    @DisplayName("Trashing or restoring a folder also tells people who were given only a file inside it")
+    void trashingAFolderTellsPeopleWhoHaveOnlyAFileInside() {
+        String folder = drive.createFolder(alice.id(), alice.rootFolderId(), "Private");
+        UploadResult brief = upload(alice, folder, "brief.txt", "brief");
+        drive.share(alice.id(), brief.fileId(), bob.id(), Role.VIEWER);
+        long start = drive.latestCursor();
+
+        drive.moveToTrash(alice.id(), folder);
+        drive.restore(alice.id(), folder);
+
+        assertThat(drive.changes(bob.id(), start, 10).changes())
+                .extracting(ChangeView::nodeId, ChangeView::kind, ChangeView::visible)
+                .containsExactly(tuple(brief.fileId(), TRASHED, false), tuple(brief.fileId(), RESTORED, true));
+    }
+
+    @Test
+    @DisplayName("An item already in its owner's trash stays hidden from their devices when the folder around it is trashed")
+    void aTrashedItemSentHomeStaysHidden() {
+        String team = drive.createFolder(alice.id(), alice.rootFolderId(), "Team");
+        drive.share(alice.id(), team, bob.id(), Role.EDITOR);
+        UploadResult notes = upload(bob, team, "notes.txt", "notes");
+        drive.moveToTrash(bob.id(), notes.fileId());
+        long start = drive.latestCursor();
+
+        drive.moveToTrash(alice.id(), team);
+
+        assertThat(drive.changes(bob.id(), start, 10).changes())
+                .noneMatch(change -> change.nodeId().equals(notes.fileId()) && change.visible());
+        assertThat(drive.trashOf(bob.id())).extracting(Entry::name).containsExactly("notes.txt");
+        assertThat(drive.check()).isEmpty();
+    }
 
     @Test
     @DisplayName("Each device pages through the changes that concern its person from its own cursor, including the moment access is lost")

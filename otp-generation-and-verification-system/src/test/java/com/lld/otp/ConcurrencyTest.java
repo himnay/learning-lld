@@ -36,7 +36,7 @@ class ConcurrencyTest {
         String code = t.lastDelivery().code();
 
         // When
-        List<Verification> results = race(i -> t.codes.verify(view.id(), code, IP));
+        List<Verification> results = race(i -> t.codes.verify(view.id(), Purpose.LOGIN, code, IP));
 
         // Then
         assertThat(results).filteredOn(Verification::verified).hasSize(1);
@@ -53,7 +53,7 @@ class ConcurrencyTest {
         String wrong = otherThan(t.lastDelivery().code());
 
         // When
-        List<Verification> results = race(i -> t.codes.verify(view.id(), wrong, "198.51.100." + i));
+        List<Verification> results = race(i -> t.codes.verify(view.id(), Purpose.LOGIN, wrong, "198.51.100." + i));
 
         // Then
         assertThat(results).filteredOn(result -> result.outcome() == Outcome.WRONG_CODE)

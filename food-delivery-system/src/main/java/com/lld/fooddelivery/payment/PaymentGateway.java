@@ -17,6 +17,6 @@ public interface PaymentGateway {
     /** Releases the whole hold. Repeating is a no-op. */
     void voidAuthorization(String authorizationId);
 
-    /** Returns part of a captured amount; total refunds never exceed what was captured. */
-    void refund(String authorizationId, Money amount);
+    /** Returns part of a captured amount, once per key. Total refunds never exceed what was captured. */
+    void refund(String idempotencyKey, String authorizationId, Money amount);
 }

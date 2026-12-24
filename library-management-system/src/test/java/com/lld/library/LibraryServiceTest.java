@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -510,5 +511,65 @@ class LibraryServiceTest {
         assertThat(wins).hasValue(3);
         assertThat(asha.activeLoans()).isEqualTo(3);
         assertThat(library.loansOf(asha.id())).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("However borrowing, returning, reserving, cancelling and expiring mix, no copy is lent twice and none stands on the shelf while someone waits")
+    void copiesLoansAndQueuesAlwaysAgree() {
+        // Given
+        List<Member> crowd = IntStream.range(0, 20)
+                .mapToObj(i -> library.registerMember("m" + i, MembershipTier.PREMIUM, EXPIRY)).toList();
+        List<Reservation> reservations = new CopyOnWriteArrayList<>();
+        CountDownLatch start = new CountDownLatch(1);
+
+        // When
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (Member member : crowd) {
+                pool.submit(() -> {
+                    start.await();
+                    Random random = new Random(member.id().hashCode());
+                    for (int step = 0; step < 200; step++) {
+                        String barcode = random.nextBoolean() ? "CC-1" : "CC-2";
+                        try {
+                            switch (random.nextInt(5)) {
+                                case 0 -> library.checkout(member.id(), barcode);
+                                case 1 -> library.returnItem(barcode);
+                                case 2 -> reservations.add(library.reserve(member.id(), CLEAN_CODE));
+                                case 3 -> {
+                                    if (!reservations.isEmpty()) {
+                                        Reservation any = reservations.get(random.nextInt(reservations.size()));
+                                        library.cancelReservation(any.memberId(), any.id());
+                                    }
+                                }
+                                default -> {
+                                    if (random.nextInt(10) == 0) {
+                                        clock.advanceDays(1);
+                                    }
+                                    library.processExpiredHolds();
+                                }
+                            }
+                        } catch (LibraryException refused) {
+                            // not on loan, not on the shelf, overdue: expected
+                        }
+                    }
+                    return null;
+                });
+            }
+            start.countDown();
+        }
+
+        // Then
+        long waiting = reservations.stream().filter(r -> r.status() == Reservation.Status.WAITING).count();
+        List<String> held = reservations.stream().filter(r -> r.status() == Reservation.Status.READY)
+                .map(Reservation::heldBarcode).toList();
+        List<String> lent = crowd.stream().flatMap(m -> library.loansOf(m.id()).stream()).map(Loan::barcode).toList();
+        for (String barcode : List.of("CC-1", "CC-2")) {
+            ItemStatus status = library.item(barcode).status();
+            assertThat(lent.stream().filter(barcode::equals)).hasSize(status == ItemStatus.ON_LOAN ? 1 : 0);
+            assertThat(held.stream().filter(barcode::equals)).hasSize(status == ItemStatus.ON_HOLD ? 1 : 0);
+        }
+        assertThat(waiting == 0 || library.availableCopies(CLEAN_CODE) == 0).isTrue();
+        assertThat(crowd).allSatisfy(m -> assertThat(m.activeLoans()).isEqualTo(library.loansOf(m.id()).size()));
+        assertThat(reservations).extracting(Reservation::status).contains(Reservation.Status.FULFILLED);
     }
 }

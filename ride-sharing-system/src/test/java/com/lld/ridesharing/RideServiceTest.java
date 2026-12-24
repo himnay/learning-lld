@@ -23,6 +23,7 @@ import com.lld.ridesharing.ride.RideRequest;
 import com.lld.ridesharing.ride.RideService;
 import com.lld.ridesharing.ride.RideSettings;
 import com.lld.ridesharing.ride.RideStatus;
+import com.lld.ridesharing.support.FlakyPayments;
 import com.lld.ridesharing.support.MutableClock;
 import com.lld.ridesharing.support.RecordingNotifier;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,7 @@ class RideServiceTest {
     private final AtomicInteger keys = new AtomicInteger();
     private final List<Driver> drivers = new CopyOnWriteArrayList<>();
     private SimulatedPaymentGateway payments;
+    private FlakyPayments provider;
     private RecordingNotifier notifier;
     private RideService service;
 
@@ -1115,14 +1117,180 @@ class RideServiceTest {
                 .contains("Mira: We lost contact with your driver; finding you another driver at the same price");
     }
 
+    // ------------------------------------------------------------------ payments without an answer
+
+    @Test
+    @DisplayName("If the answer to the card hold is lost, asking again with the same quote finds the same hold")
+    void aLostAnswerAtTheRequestLeavesOneCardHold() {
+        // Given
+        online("Ayo", ECONOMY, 1, 0);
+        Rider mira = rider("Mira");
+        RideRequest request = requestFor(mira, service.quote(mira.id(), PICKUP, DROPOFF, ECONOMY));
+        provider.loseNextAnswer();
+        assertThatThrownBy(() -> service.requestRide(request)).hasMessage("Payment provider timed out");
+
+        // When
+        Ride ride = service.requestRide(request);
+
+        // Then
+        assertThat(ride.status()).isEqualTo(RideStatus.MATCHING);
+        assertThat(payments.openHolds("card-mira")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A cancellation stands while the payment provider is down: the driver is free and the fee is taken later")
+    void aCancellationStandsWhenTheProviderDoesNotAnswer() {
+        // Given
+        Driver ayo = online("Ayo", ECONOMY, 1, 0);
+        Rider mira = rider("Mira");
+        Ride ride = accepted(mira, ayo);
+        clock.advance(Duration.ofSeconds(150));
+        provider.down(true);
+
+        // When
+        Cancellation cancellation = service.cancelRide(mira.id(), ride.id());
+
+        // Then
+        assertThat(cancellation.fee()).isEqualTo(Money.of("4.00"));
+        assertThat(ride.status()).isEqualTo(RideStatus.CANCELLED);
+        assertThat(ayo.status()).isEqualTo(DriverStatus.AVAILABLE);
+
+        // When
+        service.processTimeouts();
+        provider.down(false);
+        service.processTimeouts();
+        service.processTimeouts();
+
+        // Then
+        assertThat(payments.netCharged("card-mira")).isEqualTo(Money.of("4.00"));
+        assertThat(payments.openHolds("card-mira")).isZero();
+    }
+
+    @Test
+    @DisplayName("When nobody is found while the provider is down, every waiting ride closes and the holds are released later")
+    void unmatchedRidesCloseWhenTheProviderIsDown() {
+        // Given
+        Ride first = request(rider("Mira"), ECONOMY);
+        Ride second = request(rider("Noor"), ECONOMY);
+        clock.advance(Duration.ofMinutes(3));
+        provider.down(true);
+
+        // When
+        service.processTimeouts();
+
+        // Then
+        assertThat(List.of(first, second)).extracting(Ride::status).containsOnly(RideStatus.UNMATCHED);
+
+        // When
+        provider.down(false);
+        service.processTimeouts();
+
+        // Then
+        assertThat(payments.openHolds("card-mira") + payments.openHolds("card-noor")).isZero();
+    }
+
+    @Test
+    @DisplayName("A trip ends once, at one price, even if the provider does not answer; the money follows")
+    void aTripEndsWhenTheProviderDoesNotAnswer() {
+        // Given
+        Driver bea = online("Bea", ECONOMY, 0.5, 0);
+        Rider mira = rider("Mira");
+        Ride ride = onTrip(mira, bea);
+        driveNorth(bea, 0.5, 8);
+        provider.down(true);
+
+        // When
+        Receipt receipt = service.completeTrip(bea.id(), ride.id());
+        clock.advance(Duration.ofMinutes(4));
+
+        // Then
+        assertThat(bea.status()).isEqualTo(DriverStatus.AVAILABLE);
+        assertThat(service.completeTrip(bea.id(), ride.id())).isEqualTo(receipt);
+
+        // When
+        mira.updateCard("card-mira-2");
+        provider.down(false);
+        provider.loseNextAnswer();
+        service.processTimeouts();
+        service.processTimeouts();
+
+        // Then
+        assertThat(payments.netCharged("card-mira")).isEqualTo(receipt.total()).isEqualTo(Money.of("12.60"));
+        assertThat(payments.netCharged("card-mira-2")).isEqualTo(Money.ZERO);
+        assertThat(mira.unpaid()).isEqualTo(Money.ZERO);
+    }
+
+    @Test
+    @DisplayName("If the provider answers late that the card declined the extra, the rider owes it once")
+    void anExtraDeclinedLaterIsOwed() {
+        // Given
+        Driver bea = online("Bea", ECONOMY, 0.5, 0);
+        Rider mira = rider("Mira");
+        Ride ride = onTrip(mira, bea);
+        driveNorth(bea, 0.5, 8);
+        provider.down(true);
+        service.completeTrip(bea.id(), ride.id());
+
+        // When
+        payments.decline("card-mira");
+        provider.down(false);
+        service.processTimeouts();
+        service.processTimeouts();
+
+        // Then
+        assertThat(payments.netCharged("card-mira")).isEqualTo(Money.of("11.40"));
+        assertThat(mira.unpaid()).isEqualTo(Money.of("1.20"));
+    }
+
+    @Test
+    @DisplayName("A balance whose payment got no answer is paid once, on the first card, even if the rider changes the card")
+    void anUnansweredSettlementIsNotPaidTwice() {
+        // Given
+        Rider mira = rider("Mira");
+        mira.owe(Money.of("1.20"));
+        provider.loseNextAnswer();
+        assertThatThrownBy(() -> service.settleBalance(mira.id())).hasMessage("Payment provider timed out");
+        mira.updateCard("card-mira-2");
+
+        // When
+        service.settleBalance(mira.id());
+
+        // Then
+        assertThat(mira.unpaid()).isEqualTo(Money.ZERO);
+        assertThat(payments.netCharged("card-mira")).isEqualTo(Money.of("1.20"));
+        assertThat(payments.netCharged("card-mira-2")).isEqualTo(Money.ZERO);
+    }
+
+    @Test
+    @DisplayName("If the balance grows after a payment without an answer, that payment is finished first, then the rest is paid")
+    void aBalanceThatGrowsDuringASettlementCanBePaid() {
+        // Given
+        Rider mira = rider("Mira");
+        mira.owe(Money.of("1.20"));
+        provider.loseNextAnswer();
+        assertThatThrownBy(() -> service.settleBalance(mira.id())).hasMessage("Payment provider timed out");
+        mira.owe(Money.of("2.00")); // an extra of an earlier ride, declined late
+
+        // When
+        Money first = service.settleBalance(mira.id());
+        Money rest = service.settleBalance(mira.id());
+
+        // Then
+        assertThat(first).isEqualTo(Money.of("1.20"));
+        assertThat(rest).isEqualTo(Money.of("2.00"));
+        assertThat(mira.unpaid()).isEqualTo(Money.ZERO);
+        assertThat(payments.netCharged("card-mira")).isEqualTo(Money.of("3.20"));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private RideService newService(SurgePricing surge) {
         drivers.clear();
         payments = new SimulatedPaymentGateway();
+        provider = new FlakyPayments(payments);
         notifier = new RecordingNotifier();
         return new RideService(RideSettings.defaults(), clock, FARES, surge, new TravelEstimator(1.0, 30),
-                DriverRanker.quickestPickup(), payments, notifier, new Random(42));
+                DriverRanker.quickestPickup(), provider, notifier, new Random(42));
     }
 
     private static GeoPoint at(double northKm, double eastKm) {

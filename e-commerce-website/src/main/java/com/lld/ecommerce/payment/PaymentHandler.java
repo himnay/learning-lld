@@ -10,10 +10,12 @@ import com.lld.ecommerce.order.OrderService;
 
 /**
  * Moves money when the order side says so: captures when a parcel ships, releases the rest of the hold when nothing
- * more will ship, refunds when a return arrives (only what was charged: units whose capture failed are forgiven
- * instead, and since events come in order, the capture's outcome is always known by then). Each call to the provider uses a key derived from the event, so an
- * event delivered twice still moves money once. If the provider does not answer, this throws, and the relay
- * delivers the event again later, in order: the release of a hold never overtakes the capture before it.
+ * more will ship, refunds when a return arrives. Only what was charged is refunded: units whose capture failed are
+ * forgiven instead, and since events come in order, the capture's outcome is always known by then.
+ * <p>
+ * Each call to the provider uses a key derived from the event, so an event delivered twice still moves money once.
+ * If the provider does not answer, this throws, and the relay delivers the event again later, in order: the release
+ * of a hold never overtakes the capture before it.
  */
 public final class PaymentHandler implements EventHandler {
 

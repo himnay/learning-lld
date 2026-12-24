@@ -15,23 +15,19 @@ import java.util.Map;
 public sealed abstract class Node permits Folder, FileNode {
 
     private final String id;
-    private final Instant createdAt;
     private final Map<String, Role> grants = new LinkedHashMap<>();
     private String name;
     private String parentId;
     private String ownerId;
-    private Instant modifiedAt;
     private Instant trashedAt;
     private ShareLink link;
     private String pendingOwnerId;
 
-    protected Node(String id, String name, String parentId, String ownerId, Instant now) {
+    protected Node(String id, String name, String parentId, String ownerId) {
         this.id = id;
         this.name = name;
         this.parentId = parentId;
         this.ownerId = ownerId;
-        this.createdAt = now;
-        this.modifiedAt = now;
     }
 
     public String id() {
@@ -49,14 +45,6 @@ public sealed abstract class Node permits Folder, FileNode {
 
     public String ownerId() {
         return ownerId;
-    }
-
-    public Instant createdAt() {
-        return createdAt;
-    }
-
-    public Instant modifiedAt() {
-        return modifiedAt;
     }
 
     /** When the node itself was put in the trash; null if it was not (it may still be inside a trashed folder). */
@@ -81,14 +69,12 @@ public sealed abstract class Node permits Folder, FileNode {
         return parentId == null;
     }
 
-    public void rename(String newName, Instant now) {
+    public void rename(String newName) {
         name = newName;
-        modifiedAt = now;
     }
 
-    public void moveTo(String newParentId, Instant now) {
+    public void moveTo(String newParentId) {
         parentId = newParentId;
-        modifiedAt = now;
     }
 
     public void changeOwner(String newOwnerId) {
@@ -98,10 +84,6 @@ public sealed abstract class Node permits Folder, FileNode {
 
     public void offerOwnership(String candidateId) {
         pendingOwnerId = candidateId;
-    }
-
-    public void touch(Instant now) {
-        modifiedAt = now;
     }
 
     public void trash(Instant now) {
@@ -116,8 +98,12 @@ public sealed abstract class Node permits Folder, FileNode {
         grants.put(userId, role);
     }
 
+    /** Takes back the person's grant, and any offer of ownership made to them. */
     public void revoke(String userId) {
         grants.remove(userId);
+        if (userId.equals(pendingOwnerId)) {
+            pendingOwnerId = null;
+        }
     }
 
     public void setLink(ShareLink newLink) {

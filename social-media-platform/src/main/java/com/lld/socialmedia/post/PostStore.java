@@ -50,7 +50,7 @@ public final class PostStore {
         return byId.get(id);
     }
 
-    /** Unknown ids read like hidden ones, so probing ids reveals nothing. */
+    /** An unknown id gets the same message as a hidden post. */
     public Post require(long id) {
         Post post = byId.get(id);
         if (post == null) {

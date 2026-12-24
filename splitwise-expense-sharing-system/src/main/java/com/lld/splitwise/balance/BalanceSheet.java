@@ -7,6 +7,8 @@ import com.lld.splitwise.model.Split;
 import com.lld.splitwise.model.Transaction;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,11 +31,18 @@ public final class BalanceSheet {
 
     /** Every participant other than the payer now owes the payer their split (negated for reversals). */
     public void apply(Expense expense) {
-        boolean reverse = expense.kind() == ExpenseKind.REVERSAL;
-        for (Split split : expense.splits()) {
-            if (!split.userId().equals(expense.paidBy())) {
-                record(split.userId(), expense.paidBy(), reverse ? split.amount().negate() : split.amount());
+        if (expense.kind() == ExpenseKind.SETTLEMENT) {
+            settle(expense.paidBy(), expense.splits().getFirst().userId(), expense.amount());
+        } else {
+            boolean reverse = expense.kind() == ExpenseKind.REVERSAL;
+            for (Split split : expense.splits()) {
+                if (!split.userId().equals(expense.paidBy())) {
+                    record(split.userId(), expense.paidBy(), reverse ? split.amount().negate() : split.amount());
+                }
             }
+        }
+        if (netBalances().isEmpty()) {
+            owes.clear(); // only circles are left (a owes b, b owes c, c owes a): nobody has to pay
         }
     }
 
@@ -54,6 +63,40 @@ public final class BalanceSheet {
         }
         if (amount.isPositive()) {
             set(debtor, creditor, get(debtor, creditor).plus(amount));
+        }
+    }
+
+    /**
+     * The most {@code from} may pay {@code to}: their direct debt, or, for a payment from the simplified
+     * plan, as much as {@code from} owes and {@code to} is owed in the whole group.
+     */
+    public Money payable(String from, String to) {
+        Map<String, Money> net = netBalances();
+        Money debt = net.getOrDefault(from, Money.ZERO).negate();
+        Money viaGroup = debt.min(net.getOrDefault(to, Money.ZERO));
+        Money direct = netOwed(from, to);
+        Money most = direct.compareTo(viaGroup) > 0 ? direct : viaGroup;
+        return most.isPositive() ? most : Money.ZERO;
+    }
+
+    /**
+     * {@code from} pays {@code to}. The direct debt goes first. The rest pays off a debt of {@code from}
+     * to somebody else and a debt of a third person to {@code to}, so the third person now owes the
+     * first one: A owes B, D owes C. A pays C, and D owes B.
+     */
+    private void settle(String from, String to, Money amount) {
+        Money direct = get(from, to).min(amount);
+        record(to, from, direct);
+        Money rest = amount.minus(direct);
+        while (rest.isPositive()) {
+            String creditor = Collections.min(owes.get(from).keySet());
+            String debtor = owes.keySet().stream().filter(user -> get(user, to).isPositive())
+                    .min(Comparator.naturalOrder()).orElseThrow();
+            Money part = rest.min(get(from, creditor)).min(get(debtor, to));
+            record(creditor, from, part);
+            record(to, debtor, part);
+            record(debtor, creditor, part);
+            rest = rest.minus(part);
         }
     }
 

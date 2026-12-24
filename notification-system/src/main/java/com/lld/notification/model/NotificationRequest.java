@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,7 +30,7 @@ public record NotificationRequest(
         Objects.requireNonNull(category, "category");
         Objects.requireNonNull(priority, "priority");
         Objects.requireNonNull(templateId, "templateId");
-        userIds = List.copyOf(userIds);
+        userIds = List.copyOf(new LinkedHashSet<>(userIds)); // merged lists often name someone twice
         variables = Map.copyOf(variables);
         channels = Set.copyOf(channels);
         if (userIds.isEmpty()) {

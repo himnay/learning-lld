@@ -63,10 +63,6 @@ public final class Show {
         return bookedSeats.containsKey(seatId);
     }
 
-    public int bookedCount() {
-        return bookedSeats.size();
-    }
-
     public double occupancy() {
         return (double) bookedSeats.size() / screen.capacity();
     }

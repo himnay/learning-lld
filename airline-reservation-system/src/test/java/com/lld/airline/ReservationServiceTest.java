@@ -3,6 +3,7 @@ package com.lld.airline;
 import com.lld.airline.flight.BucketAvailability;
 import com.lld.airline.flight.CabinInventory;
 import com.lld.airline.flight.FlightInventory;
+import com.lld.airline.flight.FlightStatus;
 import com.lld.airline.flight.OverbookingPolicy;
 import com.lld.airline.model.Cabin;
 import com.lld.airline.model.Money;
@@ -275,6 +276,28 @@ class ReservationServiceTest {
     }
 
     @Test
+    @DisplayName("If the provider's answer comes after check-in has closed, the traveller cannot fly any more: the charge is refunded")
+    void aPaymentConfirmedTooLateIsRefunded() {
+        // Given
+        airline.before(F101, Duration.ofHours(2));
+        BookingView ann = airline.book(List.of(adult("Ann")), F101);
+        airline.payments.timeOutNext(false);
+        Throwable unanswered = catchThrowable(() -> reservations.pay(ann.locator()));
+        airline.before(F101, Duration.ofMinutes(30));
+
+        // When
+        reservations.expireHolds();
+
+        // Then
+        assertThat(unanswered).isInstanceOf(ReservationException.class);
+        assertThat(reservations.booking(ann.locator()).status()).isEqualTo(BookingStatus.EXPIRED);
+        assertThat(airline.payments.charges()).containsExactly(Money.of("225.00"));
+        assertThat(airline.payments.refunds()).containsExactly(Money.of("225.00"));
+        assertThat(sold(F101)).isZero();
+        assertThat(reservations.check()).isEmpty();
+    }
+
+    @Test
     @DisplayName("If the airline cancels a flight while its payment runs, the trip moves to another flight, or the charge is refunded")
     void aCancellationDuringPaymentMovesTheTripOrRefunds() {
         // Given
@@ -524,7 +547,44 @@ class ReservationServiceTest {
     }
 
     @Test
-    @DisplayName("Random bookings, payments, cancellations, seat choices, waitlists and expiries from many threads keep flights and bookings consistent")
+    @DisplayName("A refund the provider did not answer is still owed: the sweeper sends it again, once")
+    void anUnansweredRefundIsSentAgain() {
+        // Given
+        BookingView ann = airline.bookAndPay(List.of(adult("Ann")), F101);
+        airline.payments.timeOutNextRefund();
+
+        // When
+        BookingView cancelled = reservations.cancel(ann.locator());
+        List<Money> sentAtOnce = airline.payments.refunds();
+        reservations.expireHolds();
+        reservations.expireHolds();
+
+        // Then
+        assertThat(cancelled.status()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(sentAtOnce).isEmpty();
+        assertThat(airline.payments.refunds()).containsExactly(Money.of("125.00"));
+    }
+
+    @Test
+    @DisplayName("A traveller who cancels a flight the airline has just cancelled gets everything back, whatever the fare")
+    void cancellingACancelledFlightRefundsEverything() {
+        // Given
+        BookingView ann = airline.bookAndPay(List.of(adult("Ann")), F201, F202);
+        airline.clock.advance(Duration.ofDays(2));
+        FlightInventory flight = airline.catalog.flight(F201);
+        flight.lock().lock();
+        flight.status(FlightStatus.CANCELLED);
+        flight.lock().unlock();
+
+        // When
+        BookingView cancelled = reservations.cancel(ann.locator());
+
+        // Then
+        assertThat(cancelled.refunded()).as("the connecting flight too").isEqualTo(ann.total());
+    }
+
+    @Test
+    @DisplayName("Random bookings, payments, cancellations, seat choices, waitlists and expiries from many threads, with a flight cancelled in the middle, keep flights and bookings consistent")
     void randomConcurrentUseKeepsTheBooksBalanced() throws Exception {
         // Given
         List<List<String>> trips = List.of(List.of(F101), List.of(F102), List.of(F201, F202), List.of(F101, F301),
@@ -532,7 +592,8 @@ class ReservationServiceTest {
         List<String> locators = new CopyOnWriteArrayList<>();
         AtomicInteger names = new AtomicInteger();
         AtomicInteger succeeded = new AtomicInteger();
-        ExecutorService pool = Executors.newFixedThreadPool(8);
+        CountDownLatch underWay = new CountDownLatch(200);
+        ExecutorService pool = Executors.newFixedThreadPool(9);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<?>> workers = new ArrayList<>();
 
@@ -549,10 +610,18 @@ class ReservationServiceTest {
                     } catch (ReservationException refused) {
                         // sold out, expired, taken: expected under contention
                     }
+                    underWay.countDown();
                 }
                 return null;
             }));
         }
+        workers.add(pool.submit(() -> {
+            start.await();
+            underWay.await(); // 200 of the 640 steps
+            airline.disruptions.cancelFlight(F201, "a storm");
+            airline.disruptions.changeAircraft(F202, TestAirline.tiny());
+            return null;
+        }));
         start.countDown();
         pool.shutdown();
         boolean finished = pool.awaitTermination(60, TimeUnit.SECONDS);

@@ -22,7 +22,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -37,6 +36,9 @@ import java.util.function.Consumer;
  *   <li>a per-booking status CAS (no double confirm / double charge),</li>
  *   <li>{@link Show#tryCommitSeats} as the final unique-constraint check.</li>
  * </ol>
+ *
+ * <p>Money that has to go back is noted first and then sent, so a refund survives a provider that
+ * is down: {@link #retryRefunds} sends it again.
  */
 public final class BookingService {
 
@@ -52,6 +54,7 @@ public final class BookingService {
     private final int maxSeatsPerBooking;
 
     private final Map<String, Booking> bookings = new ConcurrentHashMap<>();
+    private final Map<String, BigDecimal> unsentRefunds = new ConcurrentHashMap<>(); // by booking id
     private final List<BookingEventListener> listeners = new CopyOnWriteArrayList<>();
     private final AtomicLong sequence = new AtomicLong();
 
@@ -141,19 +144,21 @@ public final class BookingService {
                 expire(booking, BookingStatus.PAYMENT_IN_PROGRESS);
                 throw new BookingExpiredException(bookingId);
             }
+            booking.setMaybeCharged(true); // if no answer comes, the money may be gone all the same
             PaymentResult payment = paymentGateway.charge(bookingId, booking.userId(), booking.amount());
             if (!payment.success()) {
+                booking.setMaybeCharged(false);
                 throw new PaymentFailedException(bookingId, payment.failureReason());
             }
             // Payment can be slow. Re-acquire (or extend) the locks: this fails only if another
             // user grabbed the seats after our TTL ran out. Then commit as the final check.
             boolean stillOurs = seatLocks.tryLock(showId, seatIds, bookingId, holdTtl);
             if (!stillOurs || !booking.show().tryCommitSeats(booking.seats(), bookingId)) {
-                paymentGateway.refund(payment.reference(), booking.amount());
                 booking.recordRefund(booking.amount());
                 booking.compareAndSetStatus(BookingStatus.PAYMENT_IN_PROGRESS, BookingStatus.CANCELLED);
                 seatLocks.unlock(showId, seatIds, bookingId);
-                throw new SeatUnavailableException("Seats of " + bookingId + " were taken after the hold expired; payment refunded");
+                giveBack(bookingId, booking.amount());
+                throw new SeatUnavailableException("Seats of " + bookingId + " were taken after the hold expired; the payment is refunded");
             }
             booking.markConfirmed(payment.reference());
             seatLocks.unlock(showId, seatIds, bookingId); // the sold map is authoritative now
@@ -176,6 +181,7 @@ public final class BookingService {
             case PENDING_PAYMENT -> {
                 if (booking.compareAndSetStatus(BookingStatus.PENDING_PAYMENT, BookingStatus.CANCELLED)) {
                     seatLocks.unlock(booking.show().id(), booking.seatIds(), bookingId);
+                    undoUnclearCharge(booking);
                     notifyListeners(listener -> listener.onBookingCancelled(booking, BigDecimal.ZERO));
                     return booking;
                 }
@@ -190,11 +196,9 @@ public final class BookingService {
                     return cancel(bookingId);
                 }
                 BigDecimal refund = refundPolicy.refundFor(booking.amount(), now, booking.show().startTime());
-                if (refund.signum() > 0) {
-                    paymentGateway.refund(booking.paymentReference(), refund);
-                }
                 booking.recordRefund(refund);
                 booking.show().releaseSeats(booking.seats(), bookingId);
+                giveBack(bookingId, refund);
                 notifyListeners(listener -> listener.onBookingCancelled(booking, refund));
                 return booking;
             }
@@ -203,8 +207,8 @@ public final class BookingService {
     }
 
     /**
-     * Scheduled job (e.g. every 30s). Locks already expire lazily, so this only tidies booking
-     * status and memory. Production: a delay queue or Redis keyspace notifications instead of a scan.
+     * Scheduled job (e.g. every 30s). Locks already expire lazily, so no seat waits for this. It
+     * closes the bookings and gives back money that was taken without an answer.
      */
     public int expireStaleHolds() {
         Instant now = clock.instant();
@@ -219,8 +223,10 @@ public final class BookingService {
         return expired;
     }
 
-    public Optional<Booking> findBooking(String bookingId) {
-        return Optional.ofNullable(bookings.get(bookingId));
+    /** Scheduled job: sends the refunds that did not get through. Returns how many are still open. */
+    public int retryRefunds() {
+        List.copyOf(unsentRefunds.keySet()).forEach(this::sendRefund);
+        return unsentRefunds.size();
     }
 
     public void addListener(BookingEventListener listener) {
@@ -230,10 +236,38 @@ public final class BookingService {
     private boolean expire(Booking booking, BookingStatus from) {
         if (booking.compareAndSetStatus(from, BookingStatus.EXPIRED)) {
             seatLocks.unlock(booking.show().id(), booking.seatIds(), booking.id());
+            undoUnclearCharge(booking);
             notifyListeners(listener -> listener.onBookingExpired(booking));
             return true;
         }
         return false;
+    }
+
+    /** The booking ends unpaid, but an earlier charge got no answer. If it went through, the money goes back. */
+    private void undoUnclearCharge(Booking booking) {
+        if (booking.maybeCharged()) {
+            giveBack(booking.id(), booking.amount());
+        }
+    }
+
+    private void giveBack(String bookingId, BigDecimal amount) {
+        if (amount.signum() > 0) {
+            unsentRefunds.put(bookingId, amount);
+            sendRefund(bookingId);
+        }
+    }
+
+    private void sendRefund(String bookingId) {
+        BigDecimal amount = unsentRefunds.get(bookingId);
+        if (amount == null) {
+            return; // another thread sent it
+        }
+        try {
+            paymentGateway.refund(bookingId, amount);
+            unsentRefunds.remove(bookingId);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Refund for " + bookingId + " not sent, will be retried: " + e);
+        }
     }
 
     private Booking booking(String bookingId) {

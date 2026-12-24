@@ -85,7 +85,7 @@ public final class OnlineBookstoreDemo {
         preorders();
         ebooks();
         alerts();
-        randomLoad();
+        balance();
     }
 
     private void isbns() {
@@ -344,66 +344,12 @@ public final class OnlineBookstoreDemo {
         System.out.println("  " + notifier.last("w1"));
     }
 
-    private void randomLoad() throws Exception {
-        section("10. Random load, then every scrubber");
-        List<Isbn> editions = List.of(ORCHARD_HC, ORCHARD_PB, HARVEST_HC, HARVEST_EB, WINTER_HC, WINTER_EB, TIDE_PB, TIDE_EB,
-                STARS_PB, CAFE_PB, BREAD_HC, DRAGONS_PB, DRAGONS_EB);
-        List<Isbn> printed = List.of(ORCHARD_HC, ORCHARD_PB, HARVEST_HC, WINTER_HC, TIDE_PB, STARS_PB, CAFE_PB, BREAD_HC, DRAGONS_PB);
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<Throwable>> outcomes = new ArrayList<>();
-        for (int w = 0; w < 8; w++) {
-            int worker = w;
-            outcomes.add(pool.submit(() -> {
-                Random random = new Random(worker);
-                try {
-                    start.await();
-                    for (int step = 0; step < 400; step++) {
-                        String customer = "load" + random.nextInt(10);
-                        try {
-                            switch (random.nextInt(6)) {
-                                case 0, 1 -> buy(customer, random.nextBoolean(), new CartItem(editions.get(random.nextInt(editions.size())), 1));
-                                case 2 -> store.orders.receiveStock(printed.get(random.nextInt(printed.size())), 1 + random.nextInt(2));
-                                case 3 -> {
-                                    List<Order> mine = store.orders.ordersOf(customer);
-                                    if (!mine.isEmpty()) {
-                                        Order order = mine.get(random.nextInt(mine.size()));
-                                        store.orders.cancel(order.id(), order.lines().getFirst().isbn());
-                                    }
-                                }
-                                case 4 -> {
-                                    List<Order> mine = store.orders.ordersOf(customer);
-                                    if (!mine.isEmpty()) {
-                                        store.orders.ship(mine.get(random.nextInt(mine.size())).id());
-                                    }
-                                }
-                                default -> {
-                                    store.ratings.submit(customer, "W-TIDE", 1 + random.nextInt(5), null);
-                                    store.search.refresh();
-                                    store.search.search(SearchQuery.of("tide").filter(Facet.FORMAT, "Paperback"));
-                                }
-                            }
-                        } catch (BookstoreException refused) {
-                            // a refusal is a normal answer
-                        }
-                    }
-                    return null;
-                } catch (Throwable unexpected) {
-                    return unexpected;
-                }
-            }));
-        }
-        start.countDown();
-        boolean clean = true;
-        for (Future<Throwable> outcome : outcomes) {
-            clean &= outcome.get() == null;
-        }
-        pool.shutdown();
+    private void balance() {
+        section("10. Do the books balance?");
         store.search.refresh();
-        System.out.println("8 threads x 400 random steps finished without an unexpected error: " + clean);
         System.out.println("Money taken equals the processor's books: " + payments.net().equals(store.orders.netTaken()));
         List<String> problems = store.check();
-        System.out.println("Scrubbers (stock, queues, licences, payments, ratings, co-purchases, search index): "
+        System.out.println("Stock, queues, licences, payments, ratings, co-purchases, search index: "
                 + (problems.isEmpty() ? "no problems" : problems));
     }
 
@@ -609,6 +555,14 @@ public final class OnlineBookstoreDemo {
                 customers.put(id, customerId);
                 return new Charge(id, true, null);
             });
+        }
+
+        @Override
+        public void undo(String chargeKey) {
+            Charge charge = byKey.get(chargeKey);
+            if (charge != null && charge.approved()) {
+                refund("undo-" + chargeKey, charge.id(), taken.get(charge.id()));
+            }
         }
 
         @Override

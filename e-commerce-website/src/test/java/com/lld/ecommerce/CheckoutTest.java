@@ -192,6 +192,7 @@ class CheckoutTest {
         assertThat(declined).isInstanceOf(PaymentDeclinedException.class)
                 .hasMessage("The card was declined (insufficient funds); nothing was charged and the items were released");
         assertThat(retried).isSameAs(declined);
+        assertThat(t.payments.authorizeCalls()).as("a clear no is not asked again").isEqualTo(1);
         assertThat(t.available("CHAIR")).isEqualTo(3);
         assertThat(t.shop.checkout.saga(request.checkoutId()).state()).isEqualTo(SagaState.FAILED);
         assertThat(t.shop.check()).isEmpty();

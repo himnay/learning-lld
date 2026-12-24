@@ -70,14 +70,7 @@ public final class PostService {
     public Post publish(Draft draft) {
         String author = handle(draft.author());
         String text = TextParser.clean(draft.text());
-        Post parent = null;
-        if (draft.replyTo() != null) {
-            parent = visible(author, store.original(store.require(draft.replyTo())));
-            if (!visibility.canReply(author, parent)) {
-                String rootAuthor = store.require(parent.rootId()).author();
-                throw new SocialException("@" + rootAuthor + " limited who can reply to this conversation");
-            }
-        }
+        Post parent = draft.replyTo() == null ? null : store.original(store.require(draft.replyTo()));
         String fingerprint = String.join("\u0000", text, draft.audience().name(), draft.replyPolicy().name(),
                 String.valueOf(parent == null ? null : parent.id()));
         final Post post;
@@ -90,6 +83,10 @@ public final class PostService {
                     }
                     return store.require(seen.postId());
                 }
+            }
+            if (parent != null && !visibility.canReply(author, visible(author, parent))) {
+                String rootAuthor = store.require(parent.rootId()).author();
+                throw new SocialException("@" + rootAuthor + " limited who can reply to this conversation");
             }
             throttle(author);
             users.touch(author);
@@ -181,7 +178,7 @@ public final class PostService {
         String author = handle(user);
         Post post = store.require(postId);
         if (!post.author().equals(author)) {
-            throw new SocialException("Only @" + post.author() + " can edit this post");
+            throw new SocialException("Only @" + visible(author, post).author() + " can edit this post");
         }
         if (post.kind() == Post.Kind.REPOST) {
             throw new SocialException("A repost has no text to edit");
@@ -219,7 +216,7 @@ public final class PostService {
         String author = handle(user);
         Post post = store.require(postId);
         if (!post.author().equals(author)) {
-            throw new SocialException("Only @" + post.author() + " can delete this post");
+            throw new SocialException("Only @" + visible(author, post).author() + " can delete this post");
         }
         if (post.kind() == Post.Kind.REPOST) {
             return undoRepost(author, post.repostOf());

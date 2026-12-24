@@ -138,7 +138,7 @@ class TrendingTest {
     }
 
     @Test
-    @DisplayName("Reposts count as votes for the original's tags, while edits, followers-only posts, private accounts and replies in private conversations do not")
+    @DisplayName("Public reposts count as votes for the original's tags, while edits, followers-only posts, private accounts and replies in private conversations do not")
     void onlyPublicActivityCounts() {
         // Given
         TestPlatform t = new TestPlatform();
@@ -151,6 +151,7 @@ class TrendingTest {
         // When
         t.p.posts.repost("bob", original.id());
         t.p.posts.repost("cal", original.id());
+        t.p.posts.repost("fay", original.id());
         t.p.posts.edit("dee", quiet.id(), "Nice weather #eclipse");
         t.post(Draft.of("eve", "Watching the #eclipse").withAudience(Audience.FOLLOWERS));
         t.post("fay", "Private #eclipse photos");

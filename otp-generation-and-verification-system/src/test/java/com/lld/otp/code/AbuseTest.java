@@ -99,7 +99,7 @@ class AbuseTest {
         failTenTimes(t);
 
         // When
-        Verification check = t.codes.verify(reset.id(), resetCode, IP);
+        Verification check = t.codes.verify(reset.id(), Purpose.PASSWORD_RESET, resetCode, IP);
 
         // Then
         assertThat(check.outcome()).isEqualTo(Outcome.LOCKED);
@@ -123,13 +123,13 @@ class AbuseTest {
         ChallengeView ben = t.codes.send(SendRequest.sms(BEN_PHONE, Purpose.LOGIN, IP));
         String benCode = t.lastDelivery().code();
         String attacker = "198.51.100.66";
-        t.codes.verify(ana.id(), otherThan(anaCode), attacker);
-        t.codes.verify(ben.id(), otherThan(benCode), attacker);
-        t.codes.verify("made-up-challenge", "123456", attacker);
+        t.codes.verify(ana.id(), Purpose.LOGIN, otherThan(anaCode), attacker);
+        t.codes.verify(ben.id(), Purpose.LOGIN, otherThan(benCode), attacker);
+        t.codes.verify("made-up-challenge", Purpose.LOGIN, "123456", attacker);
 
         // When
-        Verification refused = t.codes.verify(ana.id(), anaCode, attacker);
-        Verification owner = t.codes.verify(ana.id(), anaCode, IP);
+        Verification refused = t.codes.verify(ana.id(), Purpose.LOGIN, anaCode, attacker);
+        Verification owner = t.codes.verify(ana.id(), Purpose.LOGIN, anaCode, IP);
 
         // Then
         assertThat(refused.outcome()).isEqualTo(Outcome.LOCKED);
@@ -153,7 +153,7 @@ class AbuseTest {
         assertThat(decoy.expiresAt()).isEqualTo(real.expiresAt());
         assertThat(decoy.resendAt()).isEqualTo(real.resendAt());
         assertThat(decoy.codesSent()).isEqualTo(real.codesSent());
-        assertThat(t.codes.verify(decoy.id(), "123456", IP))
+        assertThat(t.codes.verify(decoy.id(), Purpose.PASSWORD_RESET, "123456", IP))
                 .isEqualTo(Verification.wrong(4, "That code is wrong. 4 tries left."));
         for (int i = 0; i < 4; i++) {
             t.codes.send(SendRequest.sms(STRANGER_PHONE, Purpose.PASSWORD_RESET, "198.51.100." + i));
@@ -174,7 +174,7 @@ class AbuseTest {
         ChallengeView view = t.codes.send(SendRequest.sms(STRANGER_PHONE, Purpose.CONTACT, IP));
 
         // Then
-        assertThat(t.codes.verify(view.id(), t.lastDelivery().code(), IP).verified()).isTrue();
+        assertThat(t.codes.verify(view.id(), Purpose.CONTACT, t.lastDelivery().code(), IP).verified()).isTrue();
     }
 
     private static void sendFive(TestSystem t, String network) {
@@ -189,7 +189,7 @@ class AbuseTest {
             ChallengeView challenge = t.codes.send(SendRequest.sms(ANA_PHONE, Purpose.LOGIN, IP));
             String code = t.lastDelivery().code();
             for (int i = 0; i < 5; i++) {
-                t.codes.verify(challenge.id(), otherThan(code), IP);
+                t.codes.verify(challenge.id(), Purpose.LOGIN, otherThan(code), IP);
             }
         }
     }

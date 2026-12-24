@@ -1,5 +1,7 @@
 package com.lld.parkinglot.model;
 
+import com.lld.parkinglot.payment.Charge;
+
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,6 +17,7 @@ public final class Ticket {
     private final int tariffVersion;
     private final AtomicReference<TicketStatus> status = new AtomicReference<>(TicketStatus.ACTIVE);
     private volatile Receipt receipt;
+    private volatile Charge unansweredCharge;
 
     /**
      * @param tariffVersion pricing version in force at entry. A rate change at noon must not
@@ -45,6 +48,15 @@ public final class Ticket {
         if (!status.compareAndSet(TicketStatus.PROCESSING, TicketStatus.PAID)) {
             throw new IllegalStateException("Ticket " + id + " is not being processed");
         }
+    }
+
+    /** A charge the payment provider never answered. Only the gate that is processing the ticket touches it. */
+    public Optional<Charge> unansweredCharge() {
+        return Optional.ofNullable(unansweredCharge);
+    }
+
+    public void setUnansweredCharge(Charge charge) {
+        this.unansweredCharge = charge;
     }
 
     public String id() {

@@ -361,6 +361,27 @@ class ElevatorSystemTest {
     }
 
     @Test
+    @DisplayName("Fire recall also reaches the cars listed after an express car that skips the lobby")
+    void fireRecallStopsAnExpressCarAtItsNearestFloor() {
+        // Given
+        ElevatorCar express = new ElevatorCar(1, 5, 10, 8, 8, 2);
+        ElevatorCar local = car(2, 9);
+        ElevatorController controller = new ElevatorController(List.of(express, local), new EtaDispatchStrategy());
+
+        // When
+        controller.activateFireRecall(0);
+        for (int i = 0; i < 15; i++) {
+            controller.step();
+        }
+
+        // Then
+        assertThat(express.currentFloor()).isEqualTo(5);
+        assertThat(local.currentFloor()).isZero();
+        assertThat(List.of(express, local)).allMatch(car -> car.status() == ElevatorStatus.DOORS_OPEN);
+        assertThatThrownBy(() -> controller.activateFireRecall(99)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("Rejects invalid input")
     void rejectsInvalidInput() {
         // Given

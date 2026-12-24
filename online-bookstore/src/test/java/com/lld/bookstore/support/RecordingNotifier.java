@@ -12,8 +12,18 @@ public final class RecordingNotifier implements Notifier {
 
     private final Map<String, List<String>> messages = new ConcurrentHashMap<>();
 
+    private volatile boolean down;
+
+    /** From now on every message fails. */
+    public void goDown() {
+        down = true;
+    }
+
     @Override
     public void notify(String customerId, String message) {
+        if (down) {
+            throw new IllegalStateException("The mail server is unreachable");
+        }
         messages.computeIfAbsent(customerId, c -> new CopyOnWriteArrayList<>()).add(message);
     }
 

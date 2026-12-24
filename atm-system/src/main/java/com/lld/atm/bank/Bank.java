@@ -327,7 +327,8 @@ public final class Bank implements HostGateway {
                     throw new DeclinedException("Choose a PIN different from your current one");
                 }
                 txn.previousPin = record.pin;
-                record.pin = pins.hash(newPin);
+                txn.newPin = pins.hash(newPin);
+                record.pin = txn.newPin;
                 txn.state = TransactionState.COMPLETED;
             } catch (RuntimeException e) {
                 txn.decline(e.getMessage());
@@ -372,7 +373,11 @@ public final class Bank implements HostGateway {
                     from.post(now, "Reversal of " + txn.id, txn.amount);
                 });
             }
-            case PIN_CHANGE -> record.pin = txn.previousPin;
+            case PIN_CHANGE -> {
+                if (record.pin == txn.newPin) { // a late reversal must not undo a newer PIN change
+                    record.pin = txn.previousPin;
+                }
+            }
             default -> throw new IllegalStateException("A completed " + txn.type.name().toLowerCase() + " cannot be reversed");
         }
         txn.state = TransactionState.REVERSED;

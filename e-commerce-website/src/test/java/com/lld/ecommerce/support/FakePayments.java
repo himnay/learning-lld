@@ -39,12 +39,14 @@ public final class FakePayments implements PaymentGateway {
     private final Set<String> refunds = new HashSet<>();
     private final List<String> log = new ArrayList<>();
     private int ids;
+    private int authorizeCalls;
     private int declines;
     private int timeOuts;
     private boolean timeOutAfterActing;
 
     @Override
     public synchronized Authorization authorize(String key, String customerId, Money amount) {
+        authorizeCalls++;
         if (timeOuts > 0 && !timeOutAfterActing) {
             timeOuts--;
             throw new IllegalStateException("The card provider timed out");
@@ -131,6 +133,11 @@ public final class FakePayments implements PaymentGateway {
     /** The hold can no longer be captured, as after the seven days most card holds last. */
     public synchronized void expire(String authorizationId) {
         holds.get(authorizationId).expired = true;
+    }
+
+    /** How often the shop asked for a hold, repeats of one key included. */
+    public synchronized int authorizeCalls() {
+        return authorizeCalls;
     }
 
     public synchronized int holdsPlaced() {

@@ -10,6 +10,12 @@ import java.time.Instant;
 public record Coupon(String code, DiscountRule rule, Money minSubtotal, Instant validFrom, Instant validUntil,
                      boolean firstOrderOnly, String restaurantId, int perCustomerLimit, int totalLimit) {
 
+    public Coupon {
+        if (firstOrderOnly) {
+            perCustomerLimit = 1; // counted when the order is placed, so two open checkouts cannot both use it
+        }
+    }
+
     public static Builder builder(String code, DiscountRule rule) {
         return new Builder(code, rule);
     }

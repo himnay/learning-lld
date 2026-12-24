@@ -22,6 +22,7 @@ final class Transaction {
     String declineReason;
     Money settled = Money.ZERO;
     PinHash previousPin;
+    PinHash newPin;
 
     Transaction(String id, Type type, String cardNumber, String accountId, String toAccountId, Money amount, Money fee,
                 LocalDate day, TransactionState state) {

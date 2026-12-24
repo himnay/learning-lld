@@ -395,7 +395,133 @@ class NotificationServiceTest {
         assertThat(realEmail.calls()).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("While every provider is cut off, waiting costs no attempts and the message goes out afterwards")
+    void waitingForAnOpenCircuitCostsNoAttempts() {
+        // Given: earlier messages opened the circuit for one minute
+        email.setDown(true);
+        for (int i = 0; i < 3; i++) {
+            service.send(shipped("earlier-" + i).via(Channel.EMAIL).build());
+        }
+        service.dispatchDue();
+        assertThat(router.breakerState("email-primary")).isEqualTo(CircuitBreaker.State.OPEN);
+        Delivery delivery = only(service.send(shipped("k1").via(Channel.EMAIL).build()));
+
+        // When
+        for (int second = 0; second < 50; second++) {
+            service.dispatchDue();
+            clock.advance(Duration.ofSeconds(1));
+        }
+
+        // Then
+        assertThat(delivery.status()).isEqualTo(DeliveryStatus.QUEUED);
+        assertThat(delivery.attempts()).isZero();
+
+        // When
+        email.setDown(false);
+        for (int second = 0; second < 30; second++) {
+            clock.advance(Duration.ofSeconds(1));
+            service.dispatchDue();
+        }
+
+        // Then
+        assertThat(delivery.status()).isEqualTo(DeliveryStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("The pause before a retry starts when the provider gives up, not when we called it")
+    void thePauseBeforeARetryStartsAfterTheSlowCall() {
+        // Given: a provider that needs 30 seconds to time out
+        NotificationProvider slow = new NotificationProvider() {
+            @Override
+            public String name() {
+                return "slow";
+            }
+
+            @Override
+            public Channel channel() {
+                return Channel.EMAIL;
+            }
+
+            @Override
+            public SendResult send(Delivery delivery) {
+                clock.advance(Duration.ofSeconds(30));
+                return new SendResult.TransientFailure("timeout");
+            }
+        };
+        NotificationService withSlowProvider = newService(new ChannelRouter(clock, 3, Duration.ofMinutes(1)).register(slow));
+        Delivery delivery = only(withSlowProvider.send(shipped("k1").via(Channel.EMAIL).build()));
+
+        // When
+        int processed = withSlowProvider.dispatchDue();
+
+        // Then
+        assertThat(processed).isEqualTo(1);
+        assertThat(delivery.readyAt()).isEqualTo(clock.instant().plusSeconds(1));
+    }
+
+    @Test
+    @DisplayName("A recipient listed twice gets one message")
+    void aRecipientListedTwiceGetsOneMessage() {
+        // When
+        Notification notification = service.send(shipped("k1").to("u1").via(Channel.EMAIL).build()); // u1 is in there already
+        service.dispatchDue();
+
+        // Then
+        assertThat(notification.deliveries()).hasSize(1);
+        assertThat(email.sent()).hasSize(1);
+    }
+
     // ---------- throttling, quiet hours, scheduling ----------
+
+    @Test
+    @DisplayName("Retries of one message count once against the user's limit")
+    void retriesCountOnceAgainstTheUsersLimit() {
+        // Given: two SMS per hour, and both providers fail twice
+        SendResult timeout = new SendResult.TransientFailure("timeout");
+        smsPrimary.thenReturn(timeout, timeout);
+        smsBackup.thenReturn(timeout, timeout);
+        Delivery first = only(service.send(shipped("k1").via(Channel.SMS).build()));
+
+        // When
+        for (int second = 0; second < 4; second++) {
+            service.dispatchDue();
+            clock.advance(Duration.ofSeconds(1));
+        }
+
+        // Then
+        assertThat(first.status()).isEqualTo(DeliveryStatus.SENT);
+
+        // When
+        Delivery second = only(service.send(shipped("k2").via(Channel.SMS).build()));
+        service.dispatchDue();
+
+        // Then
+        assertThat(second.status()).isEqualTo(DeliveryStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("Nothing goes to a phone the user has signed out of, or to an address that has bounced meanwhile")
+    void addressesAreCheckedAgainBeforeSending() {
+        // Given
+        Notification pushLater = service.send(shipped("k1").via(Channel.PUSH)
+                .sendAt(clock.instant().plus(Duration.ofHours(1))).build());
+        Notification emailLater = service.send(shipped("k2").via(Channel.EMAIL)
+                .sendAt(clock.instant().plus(Duration.ofHours(1))).build());
+        Notification emailNow = service.send(shipped("k3").via(Channel.EMAIL).build());
+        service.dispatchDue();
+
+        // When
+        asha.removeDeviceToken("tok-phone");
+        service.recordReceipt(only(emailNow).providerMessageId(), ReceiptStatus.BOUNCED, "no such mailbox");
+        clock.advance(Duration.ofHours(1));
+        service.dispatchDue();
+
+        // Then
+        assertThat(push.sent()).extracting(FakeProvider.SentMessage::address).containsExactly("tok-tablet");
+        assertThat(pushLater.statusCounts()).containsEntry(DeliveryStatus.SUPPRESSED, 1L);
+        assertThat(only(emailLater).status()).isEqualTo(DeliveryStatus.SUPPRESSED);
+    }
 
     @Test
     @DisplayName("Rate limit defers NORMAL, suppresses LOW and never delays CRITICAL messages")

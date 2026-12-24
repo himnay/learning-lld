@@ -166,25 +166,22 @@ public final class ElevatorCar {
 
     /**
      * Fire-service recall: drop every call, travel to {@code lobby}, open the doors and stay there.
+     * A car that does not reach the lobby (express car) goes to its own floor nearest to it.
      * Car and hall buttons are disabled until {@link #clearEmergency()}.
-     *
-     * @return the hall calls that were dropped (landing buttons get reset)
      */
-    public List<HallCall> emergencyRecall(int lobby) {
+    public void emergencyRecall(int lobby) {
+        int target = Math.clamp(lobby, minFloor, maxFloor);
         List<Runnable> events = new ArrayList<>();
-        List<HallCall> dropped;
         lock.lock();
         try {
-            requireFloor(lobby);
-            dropped = new ArrayList<>(pendingHallCalls);
             pendingHallCalls.clear();
             stops.clear();
             emergency = true;
             if (status != ElevatorStatus.MAINTENANCE) {
-                if (stops.floor() == lobby) {
+                if (stops.floor() == target) {
                     openDoors(events);
                 } else {
-                    stops.addCarStop(lobby);
+                    stops.addCarStop(target);
                     if (status == ElevatorStatus.DOORS_OPEN) {
                         doorTicksLeft = 1; // close at the next tick and head to the lobby
                     }
@@ -194,7 +191,6 @@ public final class ElevatorCar {
             lock.unlock();
         }
         fire(events);
-        return dropped;
     }
 
     public void clearEmergency() {

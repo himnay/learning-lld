@@ -40,10 +40,6 @@ public final class Reservation {
         this.status = Objects.requireNonNull(status, "status");
     }
 
-    public boolean isOpen() {
-        return status == Status.WAITING || status == Status.READY;
-    }
-
     public String id() {
         return id;
     }

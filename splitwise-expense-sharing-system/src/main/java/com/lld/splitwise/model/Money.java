@@ -44,10 +44,6 @@ public record Money(long cents) implements Comparable<Money> {
         return new Money(Math.negateExact(cents));
     }
 
-    public Money abs() {
-        return cents < 0 ? negate() : this;
-    }
-
     public Money min(Money other) {
         return compareTo(other) <= 0 ? this : other;
     }

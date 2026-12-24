@@ -23,6 +23,7 @@ public final class FakePayments implements PaymentGateway {
     private volatile int declines;
     private volatile int timeOuts;
     private volatile boolean timeOutAfterCharging;
+    private volatile boolean refundTimesOut;
     private volatile Runnable duringCharge = () -> { };
 
     @Override
@@ -60,6 +61,10 @@ public final class FakePayments implements PaymentGateway {
 
     @Override
     public void refund(String key, Money amount) {
+        if (refundTimesOut) {
+            refundTimesOut = false;
+            throw new IllegalStateException("The payment provider timed out");
+        }
         if (refundKeys.add(key)) {
             refunds.add(amount);
         }
@@ -73,6 +78,11 @@ public final class FakePayments implements PaymentGateway {
     public void timeOutNext(boolean afterCharging) {
         timeOutAfterCharging = afterCharging;
         timeOuts = 1;
+    }
+
+    /** The next refund never reaches the provider. */
+    public void timeOutNextRefund() {
+        refundTimesOut = true;
     }
 
     public void duringCharge(Runnable action) {

@@ -298,8 +298,7 @@ public final class OrderService {
                 Line line = order.lines.get(sku);
                 line.cancelled += lost;
                 boolean whole = order.lines.values().stream().allMatch(l -> l.cancelled == l.priced.quantity());
-                append(order, new LinesCancelled(order.id, order.customerId, Map.of(sku, lost),
-                        line.priced.unitPrice().times(lost), whole, true));
+                append(order, new LinesCancelled(order.id, order.customerId, Map.of(sku, lost), whole, true));
             }
             releaseHoldIfDone(order);
             return view(order);
@@ -428,9 +427,8 @@ public final class OrderService {
             request.status = ReturnStatus.RECEIVED;
             request.restocked = resellable;
             order.lines.get(request.sku).returned += request.quantity;
-            Money value = order.lines.get(request.sku).priced.unitPrice().times(request.quantity);
             append(order, new ReturnReceived(order.id, order.customerId, request.id, request.sku, request.quantity,
-                    resellable, value, order.authorizationId));
+                    resellable, order.authorizationId));
             return view(order, request);
         });
     }
@@ -588,7 +586,6 @@ public final class OrderService {
     }
 
     private void cancelUnits(Order order, Map<String, Integer> units) {
-        Money value = Money.ZERO;
         for (Map.Entry<String, Integer> entry : units.entrySet()) {
             String sku = entry.getKey();
             int left = entry.getValue();
@@ -615,12 +612,10 @@ public final class OrderService {
                     break;
                 }
             }
-            Line line = order.lines.get(sku);
-            line.cancelled += entry.getValue();
-            value = value.plus(line.priced.unitPrice().times(entry.getValue()));
+            order.lines.get(sku).cancelled += entry.getValue();
         }
         boolean whole = order.lines.values().stream().allMatch(line -> line.cancelled == line.priced.quantity());
-        append(order, new LinesCancelled(order.id, order.customerId, units, value, whole, false));
+        append(order, new LinesCancelled(order.id, order.customerId, units, whole, false));
         releaseHoldIfDone(order);
     }
 

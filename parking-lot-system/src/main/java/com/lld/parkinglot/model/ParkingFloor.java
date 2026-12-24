@@ -49,7 +49,7 @@ public final class ParkingFloor {
                 throw new IllegalArgumentException("Duplicate spot id " + spot.id());
             }
             capacity.merge(spot.type(), 1, Integer::sum);
-            addToPool(spot);
+            updatePool(spot);
         }
     }
 
@@ -83,32 +83,20 @@ public final class ParkingFloor {
     public void release(ParkingSpot spot, Vehicle vehicle) {
         requireOwnSpot(spot);
         spot.release(vehicle);
-        if (!spot.isOutOfService()) {
-            addToPool(spot);
-        }
+        updatePool(spot);
     }
 
-    /**
-     * Blocks a bay for maintenance.
-     *
-     * @return true if the bay was free and left the pool now; false if a car is still in it (the
-     * bay simply will not return to the pool when that car leaves).
-     */
-    public boolean markOutOfService(String spotId) {
+    /** Blocks a bay for maintenance. If a car is in it, the bay stays out of the pool when that car leaves. */
+    public void markOutOfService(String spotId) {
         ParkingSpot spot = spot(spotId);
         spot.setOutOfService(true);
-        if (freeSpots.get(spot.type()).remove(spot)) {
-            freeCount.get(spot.type()).decrementAndGet();
-            return true;
-        }
-        return false;
+        updatePool(spot);
     }
 
-    /** @return true if the bay is empty and went straight back into the pool. */
-    public boolean returnToService(String spotId) {
+    public void returnToService(String spotId) {
         ParkingSpot spot = spot(spotId);
         spot.setOutOfService(false);
-        return spot.isFree() && addToPool(spot);
+        updatePool(spot);
     }
 
     public ParkingSpot spot(String spotId) {
@@ -154,12 +142,22 @@ public final class ParkingFloor {
         return total == 0 ? 0.0 : 1.0 - (double) free / total;
     }
 
-    private boolean addToPool(ParkingSpot spot) {
-        if (freeSpots.get(spot.type()).add(spot)) {
-            freeCount.get(spot.type()).incrementAndGet();
-            return true;
+    /**
+     * Puts the bay into the pool or takes it out, as its state demands now. Callers change the bay first. If a car
+     * leaves while a repair starts or ends, the lock on this one bay makes the later call see both changes.
+     */
+    private void updatePool(ParkingSpot spot) {
+        NavigableSet<ParkingSpot> pool = freeSpots.get(spot.type());
+        AtomicInteger count = freeCount.get(spot.type());
+        synchronized (spot) {
+            if (spot.isFree() && !spot.isOutOfService()) {
+                if (pool.add(spot)) {
+                    count.incrementAndGet();
+                }
+            } else if (pool.remove(spot)) {
+                count.decrementAndGet();
+            }
         }
-        return false;
     }
 
     private void requireOwnSpot(ParkingSpot spot) {

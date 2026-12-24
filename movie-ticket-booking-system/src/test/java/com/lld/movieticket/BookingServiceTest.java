@@ -20,6 +20,7 @@ import com.lld.movieticket.pricing.DemandPricingDecorator;
 import com.lld.movieticket.pricing.TieredRefundPolicy;
 import com.lld.movieticket.service.BookingService;
 import com.lld.movieticket.service.CatalogService;
+import com.lld.movieticket.support.FlakyPayments;
 import com.lld.movieticket.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -302,5 +304,152 @@ class BookingServiceTest {
         assertThatThrownBy(() -> catalog.addShow("SH0", "M1", "C1", "S1", SHOW_START.minus(Duration.ofMinutes(100)), prices))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(catalog.addShow("SH3", "M1", "C1", "S1", SHOW_START.plus(Duration.ofMinutes(165)), prices)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Money taken without an answer is given back when the hold runs out")
+    void moneyTakenWithoutAnAnswerIsGivenBackWhenTheHoldRunsOut() {
+        // Given
+        FlakyPayments payments = new FlakyPayments();
+        service = newService(payments);
+        Booking booking = service.holdSeats("u1", "SH1", List.of("A1"));
+        payments.loseNextAnswer();
+        assertThatThrownBy(() -> service.confirm(booking.id())).hasMessageContaining("timed out");
+
+        // When: the user gives up
+        clock.advance(HOLD);
+        service.expireStaleHolds();
+
+        // Then
+        assertThat(booking.status()).isEqualTo(BookingStatus.EXPIRED);
+        assertThat(payments.kept()).isZero();
+    }
+
+    @Test
+    @DisplayName("Money taken without an answer is given back when the user cancels")
+    void moneyTakenWithoutAnAnswerIsGivenBackWhenTheUserCancels() {
+        // Given
+        FlakyPayments payments = new FlakyPayments();
+        service = newService(payments);
+        Booking booking = service.holdSeats("u1", "SH1", List.of("A1"));
+        payments.loseNextAnswer();
+        assertThatThrownBy(() -> service.confirm(booking.id())).hasMessageContaining("timed out");
+
+        // When
+        service.cancel(booking.id());
+
+        // Then
+        assertThat(payments.kept()).isZero();
+    }
+
+    @Test
+    @DisplayName("Paying again after a lost answer charges once")
+    void payingAgainAfterALostAnswerChargesOnce() {
+        // Given
+        FlakyPayments payments = new FlakyPayments();
+        service = newService(payments);
+        Booking booking = service.holdSeats("u1", "SH1", List.of("A1"));
+        payments.loseNextAnswer();
+        assertThatThrownBy(() -> service.confirm(booking.id())).hasMessageContaining("timed out");
+
+        // When
+        service.confirm(booking.id());
+
+        // Then
+        assertThat(booking.status()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(payments.kept()).isEqualByComparingTo("200");
+    }
+
+    @Test
+    @DisplayName("Cancelling frees the seats even if the refund can't be sent, and the refund follows once")
+    void cancellingFreesTheSeatsAndTheRefundFollows() {
+        // Given
+        FlakyPayments payments = new FlakyPayments();
+        service = newService(payments);
+        Booking booking = service.confirm(service.holdSeats("u1", "SH1", List.of("A1")).id());
+        payments.setDown(true);
+
+        // When
+        service.cancel(booking.id());
+
+        // Then
+        assertThat(service.availableSeats("SH1")).extracting(s -> s.id()).contains("A1");
+        assertThat(booking.refundedAmount()).isEqualByComparingTo("200");
+
+        // When
+        payments.setDown(false);
+        payments.loseNextAnswer(); // the refund arrives, but nobody tells us: it is sent once more
+        service.retryRefunds();
+        service.retryRefunds();
+
+        // Then
+        assertThat(payments.kept()).isZero();
+        assertThat(service.retryRefunds()).isZero();
+    }
+
+    @Test
+    @DisplayName("A refund for lost seats is sent later if the provider is down")
+    void aRefundForLostSeatsIsSentLaterIfTheProviderIsDown() {
+        // Given
+        FlakyPayments payments = new FlakyPayments();
+        BookingService[] holder = new BookingService[1];
+        holder[0] = newService(new PaymentGateway() {
+            @Override
+            public PaymentResult charge(String key, String userId, BigDecimal amount) {
+                PaymentResult result = payments.charge(key, userId, amount);
+                clock.advance(HOLD.plusSeconds(5));
+                holder[0].holdSeats("fast", "SH1", List.of("B2"));
+                payments.setDown(true);
+                return result;
+            }
+
+            @Override
+            public void refund(String key, BigDecimal amount) {
+                payments.refund(key, amount);
+            }
+        });
+        Booking slow = holder[0].holdSeats("slow", "SH1", List.of("B2"));
+
+        // When / Then
+        assertThatThrownBy(() -> holder[0].confirm(slow.id())).isInstanceOf(SeatUnavailableException.class);
+        assertThat(slow.status()).isEqualTo(BookingStatus.CANCELLED);
+
+        // When
+        payments.setDown(false);
+        holder[0].retryRefunds();
+
+        // Then
+        assertThat(payments.kept()).isZero();
+    }
+
+    @Test
+    @DisplayName("When many users want overlapping pairs, every seat is sold once and none stays blocked")
+    void overlappingPairsAreSoldOnceAndNoSeatStaysBlocked() {
+        // Given
+        List<Booking> sold = new CopyOnWriteArrayList<>();
+        CountDownLatch startGun = new CountDownLatch(1);
+
+        // When
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 100; i++) {
+                String user = "u" + i;
+                int first = 1 + i % 9;
+                pool.submit(() -> {
+                    startGun.await();
+                    try {
+                        sold.add(service.confirm(service.holdSeats(user, "SH1", List.of("A" + (first + 1), "A" + first)).id()));
+                    } catch (SeatUnavailableException ignored) {
+                        // lost the race
+                    }
+                    return null;
+                });
+            }
+            startGun.countDown();
+        }
+
+        // Then
+        List<String> seats = sold.stream().flatMap(b -> b.seatIds().stream()).toList();
+        assertThat(seats).isNotEmpty().doesNotHaveDuplicates();
+        assertThat(service.availableSeats("SH1")).hasSize(40 - seats.size());
     }
 }

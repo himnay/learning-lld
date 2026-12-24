@@ -30,8 +30,8 @@ class VerifyTest {
         String code = t.lastDelivery().code();
 
         // When
-        Verification first = t.codes.verify(view.id(), code.substring(0, 3) + " " + code.substring(3), IP);
-        Verification again = t.codes.verify(view.id(), code, IP);
+        Verification first = t.codes.verify(view.id(), Purpose.LOGIN, code.substring(0, 3) + " " + code.substring(3), IP);
+        Verification again = t.codes.verify(view.id(), Purpose.LOGIN, code, IP);
 
         // Then
         assertThat(first).isEqualTo(Verification.verified("Code accepted."));
@@ -50,9 +50,9 @@ class VerifyTest {
         // When
         List<Verification> wrong = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
-            wrong.add(t.codes.verify(view.id(), otherThan(code), IP));
+            wrong.add(t.codes.verify(view.id(), Purpose.LOGIN, otherThan(code), IP));
         }
-        Verification right = t.codes.verify(view.id(), code, IP);
+        Verification right = t.codes.verify(view.id(), Purpose.LOGIN, code, IP);
 
         // Then
         assertThat(wrong).extracting(Verification::attemptsLeft).containsExactly(4, 3, 2, 1, 0);
@@ -74,9 +74,9 @@ class VerifyTest {
 
         // When / Then
         for (String typo : List.of("12a456", "12345", "")) {
-            assertThatThrownBy(() -> t.codes.verify(view.id(), typo, IP)).as(typo).isInstanceOf(OtpException.class);
+            assertThatThrownBy(() -> t.codes.verify(view.id(), Purpose.LOGIN, typo, IP)).as(typo).isInstanceOf(OtpException.class);
         }
-        assertThat(t.codes.verify(view.id(), otherThan(code), IP).attemptsLeft()).isEqualTo(4);
+        assertThat(t.codes.verify(view.id(), Purpose.LOGIN, otherThan(code), IP).attemptsLeft()).isEqualTo(4);
     }
 
     @Test
@@ -88,8 +88,8 @@ class VerifyTest {
 
         // When
         t.clock.advance(Duration.ofMinutes(5));
-        Verification late = t.codes.verify(view.id(), code, IP);
-        Verification unknown = t.codes.verify("no-such-challenge", code, IP);
+        Verification late = t.codes.verify(view.id(), Purpose.LOGIN, code, IP);
+        Verification unknown = t.codes.verify("no-such-challenge", Purpose.LOGIN, code, IP);
 
         // Then
         assertThat(late.outcome()).isEqualTo(Outcome.EXPIRED);
@@ -99,8 +99,8 @@ class VerifyTest {
     }
 
     @Test
-    @DisplayName("A code works only for its own challenge: a sign-in code cannot confirm a password reset sent to the same number")
-    void codesAreBoundToTheirChallengeAndPurpose() {
+    @DisplayName("A code works only for its own challenge, even when both were sent to the same number")
+    void codesAreBoundToTheirChallenge() {
         // Given
         ChallengeView login = t.codes.send(SendRequest.sms(ANA_PHONE, Purpose.LOGIN, IP));
         String loginCode = t.lastDelivery().code();
@@ -108,13 +108,45 @@ class VerifyTest {
         String resetCode = t.lastDelivery().code();
 
         // When
-        Verification crossed = t.codes.verify(reset.id(), loginCode, IP);
+        Verification crossed = t.codes.verify(reset.id(), Purpose.PASSWORD_RESET, loginCode, IP);
 
         // Then
         assertThat(loginCode).isNotEqualTo(resetCode);
         assertThat(crossed.outcome()).isEqualTo(Outcome.WRONG_CODE);
-        assertThat(t.codes.verify(login.id(), loginCode, IP).verified()).isTrue();
-        assertThat(t.codes.verify(reset.id(), resetCode, IP).verified()).isTrue();
+        assertThat(t.codes.verify(login.id(), Purpose.LOGIN, loginCode, IP).verified()).isTrue();
+        assertThat(t.codes.verify(reset.id(), Purpose.PASSWORD_RESET, resetCode, IP).verified()).isTrue();
+    }
+
+    @Test
+    @DisplayName("A sign-in code handed to the password reset page, with its own challenge id, is a wrong code there")
+    void codesAreBoundToTheirPurpose() {
+        // Given
+        ChallengeView login = t.codes.send(SendRequest.sms(ANA_PHONE, Purpose.LOGIN, IP));
+        String code = t.lastDelivery().code();
+
+        // When
+        Verification onResetPage = t.codes.verify(login.id(), Purpose.PASSWORD_RESET, code, IP);
+
+        // Then
+        assertThat(onResetPage).isEqualTo(Verification.wrong(4, "That code is wrong. 4 tries left."));
+        assertThat(t.codes.verify(login.id(), Purpose.LOGIN, code, IP).verified()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Typing a code that has just expired does not end the challenge: another code can still be asked for")
+    void anExpiredCodeCanStillBeResent() {
+        // Given
+        ChallengeView view = t.codes.send(SendRequest.sms(ANA_PHONE, Purpose.LOGIN, IP));
+        t.clock.advance(Duration.ofMinutes(5));
+        Verification late = t.codes.verify(view.id(), Purpose.LOGIN, t.lastDelivery().code(), IP);
+
+        // When
+        t.codes.resend(view.id(), IP);
+
+        // Then
+        assertThat(late.message()).isEqualTo("This code has expired. Ask for a new one.");
+        assertThat(t.codes.verify(view.id(), Purpose.LOGIN, t.lastDelivery().code(), IP).verified()).isTrue();
+        t.assertConsistent();
     }
 
     @Test
@@ -126,10 +158,10 @@ class VerifyTest {
         String code = t.lastDelivery().code();
 
         // When
-        Verification amount = t.codes.verify(payment.id(), code, "1200.00 EUR to Lake Bakery", IP);
-        Verification payee = t.codes.verify(payment.id(), code, "120.00 EUR to account 9911", IP);
-        Verification none = t.codes.verify(payment.id(), code, IP);
-        Verification right = t.codes.verify(payment.id(), code, "120.00 EUR  to Lake Bakery", IP);
+        Verification amount = t.codes.verify(payment.id(), Purpose.TRANSACTION, "1200.00 EUR to Lake Bakery", code, IP);
+        Verification payee = t.codes.verify(payment.id(), Purpose.TRANSACTION, "120.00 EUR to account 9911", code, IP);
+        Verification none = t.codes.verify(payment.id(), Purpose.TRANSACTION, code, IP);
+        Verification right = t.codes.verify(payment.id(), Purpose.TRANSACTION, "120.00 EUR  to Lake Bakery", code, IP);
 
         // Then
         assertThat(List.of(amount, payee, none)).extracting(Verification::outcome).containsOnly(Outcome.WRONG_CODE);
@@ -142,14 +174,14 @@ class VerifyTest {
         // Given
         ChallengeView view = t.codes.send(SendRequest.sms(ANA_PHONE, Purpose.LOGIN, IP));
         String first = t.lastDelivery().code();
-        t.codes.verify(view.id(), otherThan(first), IP);
+        t.codes.verify(view.id(), Purpose.LOGIN, otherThan(first), IP);
         t.clock.advance(Duration.ofSeconds(30));
         t.codes.resend(view.id(), IP);
         String second = t.lastDelivery().code();
 
         // When
-        Verification wrong = t.codes.verify(view.id(), otherThan(first, second), IP);
-        Verification firstCode = t.codes.verify(view.id(), first, IP);
+        Verification wrong = t.codes.verify(view.id(), Purpose.LOGIN, otherThan(first, second), IP);
+        Verification firstCode = t.codes.verify(view.id(), Purpose.LOGIN, first, IP);
 
         // Then
         assertThat(second).isNotEqualTo(first);
@@ -193,10 +225,10 @@ class VerifyTest {
         String freshCode = t.lastDelivery().code();
 
         // Then
-        assertThat(t.codes.verify(old.id(), oldCode, IP).outcome()).isEqualTo(Outcome.EXPIRED);
+        assertThat(t.codes.verify(old.id(), Purpose.LOGIN, oldCode, IP).outcome()).isEqualTo(Outcome.EXPIRED);
         t.clock.advance(Duration.ofSeconds(30));
         assertThatThrownBy(() -> t.codes.resend(old.id(), IP)).hasMessage("This code request has expired. Start again.");
-        assertThat(t.codes.verify(fresh.id(), freshCode, IP).verified()).isTrue();
+        assertThat(t.codes.verify(fresh.id(), Purpose.LOGIN, freshCode, IP).verified()).isTrue();
     }
 
     @Test
@@ -215,6 +247,6 @@ class VerifyTest {
 
         // Then
         assertThat(last.expiresAt()).isEqualTo(START.plus(Duration.ofMinutes(15)));
-        assertThat(t.codes.verify(view.id(), code, IP).outcome()).isEqualTo(Outcome.EXPIRED);
+        assertThat(t.codes.verify(view.id(), Purpose.LOGIN, code, IP).outcome()).isEqualTo(Outcome.EXPIRED);
     }
 }

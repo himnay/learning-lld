@@ -262,6 +262,20 @@ class BankTest {
     }
 
     @Test
+    @DisplayName("A late reversal of a PIN change does not undo a newer PIN change")
+    void aLateReversalOfAPinChangeDoesNotUndoANewerOne() {
+        // Given
+        network.changePin("T1", card, "4831", "5927"); // the reply was lost, the reversal is still queued
+        network.changePin("T2", card, "5927", "6038"); // changed again at another ATM
+
+        // When
+        network.reverse("T1", card);
+
+        // Then
+        assertThat(network.verifyPin(card, "6038").outcome()).isEqualTo(Outcome.OK);
+    }
+
+    @Test
     @DisplayName("Cash that was taken cannot be reversed by a message")
     void cashThatWasTakenCannotBeReversedByAMessage() {
         // Given

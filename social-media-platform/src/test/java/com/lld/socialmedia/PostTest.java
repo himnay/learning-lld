@@ -306,4 +306,21 @@ class PostTest {
         assertThat(post.likeCount()).isZero();
         t.assertConsistent();
     }
+
+    @Test
+    @DisplayName("Retrying a reply returns the first one even if the post replied to was deleted in between")
+    void aRetriedReplySurvivesItsParentsDeletion() {
+        // Given
+        t.users("ann", "bob");
+        Post root = t.post("ann", "Anyone up for a walk?");
+        Draft reply = Draft.of("bob", "Me!").inReplyTo(root.id()).withKey("tap-1");
+        Post first = t.post(reply);
+
+        // When
+        t.p.posts.delete("ann", root.id());
+
+        // Then
+        assertThat(t.post(reply)).isSameAs(first);
+        assertThatThrownBy(() -> t.post(reply.withKey("tap-2"))).hasMessage("This post was deleted");
+    }
 }

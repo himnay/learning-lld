@@ -41,6 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       edition stays on preorder until a later run charges it with the same key and amount.</li>
  *   <li><b>Withdrawn editions</b> close their shelf: nothing may start waiting for them, so a checkout or a release
  *       charge that was in flight during the withdrawal cancels and refunds its line instead of waiting forever.</li>
+ *   <li><b>Money going back</b> is noted before it is sent. If the processor cannot be reached, the cancellation
+ *       stands and {@link #retryRefunds} sends the refund again.</li>
  * </ul>
  *
  * Lock order is order, then shelf, then library account; the payment processor is never called with a lock held.
@@ -51,6 +53,7 @@ public final class OrderService {
     public static final Money SHIPPING_FEE = Money.of("3.99");
     public static final Duration EBOOK_RETURN_WINDOW = Duration.ofDays(7);
     private static final String NO_LONGER_SOLD = "no longer sold";
+    private static final System.Logger LOG = System.getLogger(OrderService.class.getName());
 
     private final CatalogService catalog;
     private final Library library;
@@ -63,6 +66,8 @@ public final class OrderService {
     private final Map<String, Order> byKey = new ConcurrentHashMap<>();
     private final Map<String, List<Order>> byCustomer = new ConcurrentHashMap<>();
     private final Map<Isbn, Shelf> shelves = new ConcurrentHashMap<>();
+    /** Refunds the processor has not confirmed yet, by key. In production: an outbox table. */
+    private final Map<String, Runnable> openRefunds = new ConcurrentHashMap<>();
     private final AtomicInteger sequence = new AtomicInteger(1000);
     private final Object releaseJob = new Object();
     private final List<PurchaseListener> purchaseListeners = new CopyOnWriteArrayList<>();
@@ -119,7 +124,9 @@ public final class OrderService {
             place(order, wanted, allowBackorder);
             return order;
         } catch (RuntimeException failure) {
-            byKey.remove(key, order);
+            if (!order.isPlaced()) {
+                byKey.remove(key, order);
+            }
             throw failure;
         }
     }
@@ -182,7 +189,7 @@ public final class OrderService {
             order.shipping = physical.isPositive() && physical.compareTo(FREE_SHIPPING_FROM) < 0 ? SHIPPING_FEE : Money.ZERO;
             due = due.plus(order.shipping);
             if (due.isPositive()) {
-                Charge charge = payments.charge("checkout-" + order.id(), customer, due);
+                Charge charge = chargeOrUndo("checkout-" + order.id(), customer, due);
                 if (!charge.approved()) {
                     throw new PaymentDeclinedException("Your card was declined (" + charge.declineReason() + "): nothing was charged");
                 }
@@ -305,7 +312,7 @@ public final class OrderService {
             refund = line.total();
             line.refunded = refund;
         }
-        payments.refund("return-" + line.id(), line.chargeId, refund);
+        refund("return-" + line.id(), line.chargeId, refund);
         notifier.notify(order.customerId(), "Returned " + line.describe() + ": refunded " + refund);
         return refund;
     }
@@ -404,6 +411,12 @@ public final class OrderService {
         return cancelled;
     }
 
+    /** Sends every refund that has not got through yet. Run it every few minutes. Returns how many are still open. */
+    public int retryRefunds() {
+        List.copyOf(openRefunds.keySet()).forEach(this::sendRefund);
+        return openRefunds.size();
+    }
+
     public Order order(String orderId) {
         Order order = orders.get(orderId);
         if (order == null) {
@@ -473,6 +486,7 @@ public final class OrderService {
     /** Checks stock, queues, payments and licences against each other. Run with no orders in flight. */
     public List<String> check() {
         List<String> problems = new ArrayList<>();
+        openRefunds.keySet().forEach(key -> problems.add("Refund " + key + " is not confirmed yet"));
         Map<Isbn, Integer> heldCopies = new HashMap<>();
         for (Order order : orders()) {
             synchronized (order) {
@@ -580,7 +594,8 @@ public final class OrderService {
      *
      * @return false when the processor could not be reached: the line is back at the head of the edition's preorders
      *         with its price kept, because the attempt may have charged the card and the retry must repeat it exactly,
-     *         and the edition is off sale until a later run of the release job
+     *         and the edition is off sale until a later run of the release job (unless it was withdrawn meanwhile: then
+     *         the line is cancelled and the charge undone)
      */
     private boolean fulfilReleased(OrderLine line) {
         Order order = line.order();
@@ -610,19 +625,27 @@ public final class OrderService {
         Charge charge;
         try {
             charge = payments.charge("preorder-" + line.id(), order.customerId(), due);
-        } catch (PaymentUnavailableException unknown) {
+        } catch (RuntimeException noAnswer) {
+            LOG.log(System.Logger.Level.WARNING, "No answer to the charge for preorder " + line.id() + ": " + noAnswer);
             List<OrderLine> served;
+            boolean withdrawn;
             synchronized (order) {
                 line.stage = Stage.PREORDERED;
                 served = releaseHeld(line);
                 Shelf shelf = shelf(line.isbn());
                 synchronized (shelf) {
-                    shelf.preorders.addFirst(line);
-                    shelf.onSale = false;
+                    withdrawn = shelf.closed;
+                    if (!withdrawn) {
+                        shelf.preorders.addFirst(line);
+                        shelf.onSale = false;
+                    }
                 }
             }
             announce(served);
-            return false;
+            if (withdrawn) {
+                cancelLine(line, NO_LONGER_SOLD, true);
+            }
+            return withdrawn;
         }
         List<OrderLine> served = new ArrayList<>();
         boolean orphaned = false;
@@ -694,6 +717,7 @@ public final class OrderService {
         Order order = line.order();
         Money lineRefund = Money.ZERO;
         Money shippingRefund = Money.ZERO;
+        boolean maybeCharged = false;
         List<OrderLine> served = new ArrayList<>();
         synchronized (order) {
             boolean waiting = line.stage == Stage.PREORDERED || line.stage == Stage.OPEN && !line.held;
@@ -702,6 +726,7 @@ public final class OrderService {
             }
             switch (line.stage) {
                 case PREORDERED -> {
+                    maybeCharged = line.unitPrice != null; // priced for a charge that got no answer
                     line.stage = Stage.CANCELLED;
                     Shelf shelf = shelf(line.isbn());
                     synchronized (shelf) {
@@ -741,11 +766,14 @@ public final class OrderService {
             }
             line.cancelReason = reason;
         }
+        if (maybeCharged) {
+            undo("preorder-" + line.id());
+        }
         if (lineRefund.isPositive()) {
-            payments.refund("cancel-" + line.id(), line.chargeId, lineRefund);
+            refund("cancel-" + line.id(), line.chargeId, lineRefund);
         }
         if (shippingRefund.isPositive()) {
-            payments.refund("shipping-" + order.id(), order.checkoutChargeId, shippingRefund);
+            refund("shipping-" + order.id(), order.checkoutChargeId, shippingRefund);
         }
         announce(served);
         Money refund = lineRefund.plus(shippingRefund);
@@ -753,6 +781,39 @@ public final class OrderService {
                 : "Cancelled " + line.describe() + " from order ";
         notifier.notify(order.customerId(), why + order.id() + (refund.isPositive() ? ": refunded " + refund : ""));
         return refund;
+    }
+
+    /** If no answer comes, the card may have been charged all the same, so the charge is undone. */
+    private Charge chargeOrUndo(String key, String customerId, Money amount) {
+        try {
+            return payments.charge(key, customerId, amount);
+        } catch (RuntimeException noAnswer) {
+            undo(key);
+            throw noAnswer;
+        }
+    }
+
+    private void undo(String chargeKey) {
+        openRefunds.put("undo-" + chargeKey, () -> payments.undo(chargeKey));
+        sendRefund("undo-" + chargeKey);
+    }
+
+    private void refund(String key, String chargeId, Money amount) {
+        openRefunds.put(key, () -> payments.refund(key, chargeId, amount));
+        sendRefund(key);
+    }
+
+    private void sendRefund(String key) {
+        Runnable refund = openRefunds.get(key);
+        if (refund == null) {
+            return; // another thread sent it
+        }
+        try {
+            refund.run();
+            openRefunds.remove(key);
+        } catch (RuntimeException failure) {
+            LOG.log(System.Logger.Level.WARNING, "Refund " + key + " not sent, will be retried: " + failure);
+        }
     }
 
     /**

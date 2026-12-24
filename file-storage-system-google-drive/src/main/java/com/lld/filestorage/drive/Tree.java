@@ -4,7 +4,6 @@ import com.lld.filestorage.access.Role;
 import com.lld.filestorage.node.Folder;
 import com.lld.filestorage.node.Node;
 
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -40,9 +39,9 @@ final class Tree {
         }
     }
 
-    void reparent(Node node, Folder newParent, Instant now) {
+    void reparent(Node node, Folder newParent) {
         folder(node.parentId()).removeChild(node.id());
-        node.moveTo(newParent.id(), now);
+        node.moveTo(newParent.id());
         newParent.addChild(node.id());
     }
 
@@ -99,8 +98,11 @@ final class Tree {
         return role;
     }
 
-    /** Everyone with some role on the node: the owners and grantees of the node and of every folder above it. */
+    /** Everyone who can open the node: the owners and grantees of it and every folder above; nobody if in the trash. */
     Set<String> audience(Node node) {
+        if (isTrashed(node)) {
+            return Set.of();
+        }
         Set<String> audience = new HashSet<>();
         for (Node current = node; current != null; current = parentOf(current)) {
             audience.add(current.ownerId());

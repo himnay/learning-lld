@@ -26,6 +26,7 @@ public final class Delivery {
     private DeliveryStatus status;
     private int claimToken;
     private int attempts;
+    private boolean passedRateLimit;
     private Instant readyAt;
     private Instant claimedAt;
     private String lastError;
@@ -75,6 +76,14 @@ public final class Delivery {
 
     public synchronized int recordAttempt() {
         return ++attempts;
+    }
+
+    public synchronized void passRateLimit() {
+        passedRateLimit = true;
+    }
+
+    public synchronized boolean passedRateLimit() {
+        return passedRateLimit;
     }
 
     /** Back to the queue (retry, quiet hours, rate limit). False if this worker no longer owns the claim. */
@@ -201,10 +210,6 @@ public final class Delivery {
 
     public synchronized Instant readyAt() {
         return readyAt;
-    }
-
-    public synchronized Instant claimedAt() {
-        return claimedAt;
     }
 
     public synchronized String lastError() {

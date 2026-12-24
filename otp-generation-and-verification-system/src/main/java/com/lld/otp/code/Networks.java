@@ -1,5 +1,7 @@
 package com.lld.otp.code;
 
+import com.lld.otp.OtpException;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +17,9 @@ final class Networks {
     }
 
     static String of(String ip) {
+        if (ip == null || ip.isBlank()) {
+            throw new OtpException("A request needs the client's network address");
+        }
         String address = ip.strip().toLowerCase(Locale.ROOT);
         int zone = address.indexOf('%');
         if (zone >= 0) {

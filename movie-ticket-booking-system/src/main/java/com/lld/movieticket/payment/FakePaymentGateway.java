@@ -30,8 +30,10 @@ public final class FakePaymentGateway implements PaymentGateway {
     }
 
     @Override
-    public void refund(String paymentReference, BigDecimal amount) {
-        refunds.merge(paymentReference, amount, BigDecimal::add);
+    public void refund(String idempotencyKey, BigDecimal amount) {
+        if (resultsByKey.containsKey(idempotencyKey)) {
+            refunds.putIfAbsent(idempotencyKey, amount);
+        }
     }
 
     public void setDeclineAll(boolean declineAll) {
@@ -40,10 +42,6 @@ public final class FakePaymentGateway implements PaymentGateway {
 
     public int chargeCount() {
         return charges.get();
-    }
-
-    public BigDecimal refundedFor(String paymentReference) {
-        return refunds.getOrDefault(paymentReference, BigDecimal.ZERO);
     }
 
     public int refundCount() {

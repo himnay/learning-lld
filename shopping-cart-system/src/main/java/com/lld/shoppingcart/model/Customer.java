@@ -1,6 +1,5 @@
 package com.lld.shoppingcart.model;
 
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -51,16 +50,6 @@ public final class Customer {
 
     public String name() {
         return name;
-    }
-
-    @Override
-    public boolean equals(Object other) {
-        return other instanceof Customer customer && customer.id.equals(id);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(id);
     }
 
     @Override

@@ -29,10 +29,12 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -44,6 +46,9 @@ import java.util.random.RandomGenerator;
  * <p>Locks: each ride has its own lock; drivers change state by compare-and-set and take no lock; a driver's
  * location lock is never held together with a ride's lock. A ride's lock may be followed by the rider's monitor
  * (unpaid balance). With no cycle among these, nothing can deadlock.
+ *
+ * <p>Payments: how a ride ends is decided first, and the money follows ({@link #pay}). If the provider doesn't
+ * answer, the timer sends the same payment again, so a lost answer never leaves a ride half ended.
  */
 public final class RideService {
 
@@ -68,6 +73,7 @@ public final class RideService {
     private final Map<String, String> activeRideOf = new ConcurrentHashMap<>();
     private final Set<String> matching = ConcurrentHashMap.newKeySet();
     private final Map<String, Claim> requests = new ConcurrentHashMap<>();
+    private final Queue<Runnable> unansweredPayments = new ConcurrentLinkedQueue<>();
     private final AtomicLong riderIds = new AtomicLong();
     private final AtomicLong driverIds = new AtomicLong();
     private final AtomicLong quoteIds = new AtomicLong();
@@ -216,7 +222,12 @@ public final class RideService {
                 throw new RideSharingException("You already have a ride in progress");
             }
             try {
-                String authorization = payments.authorize(rideId + "/authorize", rider.cardToken(), quote.fare());
+                if (!quotes.containsKey(quote.id())) { // used by a ride that has ended since we looked
+                    throw new RideSharingException("Unknown quote " + quote.id());
+                }
+                // Keyed by the quote: if the answer is lost, trying again finds the same hold.
+                String card = rider.cardToken();
+                String authorization = payments.authorize(quote.id() + "/" + card, card, quote.fare());
                 Ride ride = new Ride(rideId, rider, quote, newPin(), now, authorization,
                         now.plus(settings.matchingTimeout()));
                 rides.put(rideId, ride);
@@ -287,6 +298,9 @@ public final class RideService {
      */
     public void processTimeouts() {
         Instant now = clock.instant();
+        for (int i = unansweredPayments.size(); i > 0; i--) {
+            Optional.ofNullable(unansweredPayments.poll()).ifPresent(this::pay);
+        }
         for (String rideId : List.copyOf(matching)) {
             Ride ride = rides.get(rideId);
             ride.locked(() -> {
@@ -330,7 +344,7 @@ public final class RideService {
         if (!now.isBefore(ride.matchingDeadline())) {
             ride.unmatched();
             closed(ride);
-            payments.voidAuthorization(ride.authorizationId());
+            pay(() -> payments.voidAuthorization(ride.authorizationId()));
             notifier.toRider(ride.rider(), "Sorry, no driver is free near you right now. You have not been charged");
             return;
         }
@@ -415,9 +429,10 @@ public final class RideService {
 
     /**
      * Ends the trip at the driver's last good GPS point (a jump just before is ignored). Ending at the quoted
-     * drop-off charges the upfront price; ending
-     * elsewhere is priced again from the GPS distance and time at the quote's surge. Waiting beyond the free
-     * minutes is added. The card hold covers the upfront price; anything more is charged separately.
+     * drop-off charges the upfront price; ending elsewhere is priced again from the GPS distance and time at the
+     * quote's surge. Waiting beyond the free minutes is added. The card hold covers the upfront price; anything
+     * more is charged separately. If the provider doesn't answer, the receipt counts the amount as paid; if the
+     * card is declined later, the rider owes it.
      */
     public Receipt completeTrip(String driverId, String rideId) {
         Driver driver = driver(driverId);
@@ -439,8 +454,8 @@ public final class RideService {
             Money waiting = card.waiting(Duration.between(ride.arrivedAt(), ride.startedAt()), settings.freeWaiting());
             Money total = fare.plus(waiting);
             Money held = Money.min(total, quote.fare());
-            payments.capture(ride.authorizationId(), held);
-            Money unpaid = chargeExtra(ride, total.minus(held));
+            pay(() -> payments.capture(ride.authorizationId(), held));
+            Money unpaid = chargeExtra(ride, ride.rider().cardToken(), total.minus(held));
             Money earnings = total.minus(card.bookingFee()).percent(settings.driverSharePercent());
             Receipt receipt = new Receipt(rideId, ride.rider().name(), driver.name(), quote.type(), km, tripTime,
                     repriced, fare, waiting, total, total.minus(unpaid), unpaid, earnings, total.minus(earnings));
@@ -458,17 +473,29 @@ public final class RideService {
         return driven >= ride.pickup().distanceKm(dropoff) ? driven : travel.routeKm(ride.pickup(), dropoff);
     }
 
-    private Money chargeExtra(Ride ride, Money extra) {
+    private Money chargeExtra(Ride ride, String card, Money extra) {
         if (!extra.isPositive()) {
             return Money.ZERO;
         }
         try {
-            payments.charge(ride.id() + "/extra", ride.rider().cardToken(), extra);
+            payments.charge(ride.id() + "/extra", card, extra);
             return Money.ZERO;
         } catch (PaymentDeclinedException e) {
             ride.rider().owe(extra);
             notifier.toRider(ride.rider(), "We could not charge " + extra + " for your ride; please update your card");
             return extra;
+        } catch (RuntimeException noAnswer) {
+            unansweredPayments.add(() -> chargeExtra(ride, card, extra));
+            return Money.ZERO;
+        }
+    }
+
+    /** Sends a payment that is safe to repeat. Without an answer it is kept for the next timer tick. */
+    private void pay(Runnable payment) {
+        try {
+            payment.run();
+        } catch (RuntimeException noAnswer) {
+            unansweredPayments.add(payment);
         }
     }
 
@@ -499,14 +526,14 @@ public final class RideService {
                 notifier.toDriver(assigned, fee.isPositive()
                         ? "The rider cancelled; you will receive the cancellation fee" : "The rider cancelled the ride");
             });
-            if (fee.isPositive()) {
-                payments.capture(ride.authorizationId(), fee);
-            } else {
-                payments.voidAuthorization(ride.authorizationId());
-            }
             Cancellation cancellation = new Cancellation(rideId, "cancelled by the rider", fee);
             ride.cancel(cancellation);
             closed(ride);
+            if (fee.isPositive()) {
+                pay(() -> payments.capture(ride.authorizationId(), fee));
+            } else {
+                pay(() -> payments.voidAuthorization(ride.authorizationId()));
+            }
             notifier.toRider(ride.rider(), fee.isPositive()
                     ? "Ride cancelled; a cancellation fee of " + fee + " was charged" : "Ride cancelled free of charge");
             return cancellation;
@@ -543,7 +570,7 @@ public final class RideService {
                         + settings.noShowWait().toMinutes() + " minutes");
             }
             Money fee = cancellationFee(ride);
-            payments.capture(ride.authorizationId(), fee);
+            pay(() -> payments.capture(ride.authorizationId(), fee));
             driver.leaveRide(rideId);
             Cancellation cancellation = new Cancellation(rideId, "the rider did not show up", fee);
             ride.cancel(cancellation);
@@ -603,18 +630,26 @@ public final class RideService {
         rating.get().add(stars);
     }
 
-    /** Charges what a declined card left unpaid, on the rider's current card. */
+    /**
+     * Charges what a declined card left unpaid, on the rider's current card, and returns the amount paid. If an
+     * earlier try got no answer, that same payment is sent again.
+     */
     public Money settleBalance(String riderId) {
         Rider rider = rider(riderId);
         synchronized (rider) {
-            Money owed = rider.unpaid();
-            if (!owed.isPositive()) {
+            if (!rider.unpaid().isPositive()) {
                 return Money.ZERO;
             }
-            payments.charge(rider.nextSettlementKey(), rider.cardToken(), owed);
-            rider.settled(owed);
-            notifier.toRider(rider, "Thank you: your balance of " + owed + " is paid");
-            return owed;
+            Rider.Settlement settlement = rider.settlement();
+            try {
+                payments.charge(settlement.key(), settlement.card(), settlement.amount());
+            } catch (PaymentDeclinedException e) {
+                rider.settlementDeclined();
+                throw e;
+            }
+            rider.settled();
+            notifier.toRider(rider, "Thank you: " + settlement.amount() + " of your balance is paid");
+            return settlement.amount();
         }
     }
 

@@ -31,6 +31,7 @@ public final class FakePayments implements PaymentGateway {
     private final Map<String, Money> amountByKey = new ConcurrentHashMap<>();
     private final AtomicInteger failures = new AtomicInteger();
     private volatile boolean failAfterCharging;
+    private volatile boolean refundsDown;
     private final AtomicReference<Runnable> duringNextCharge = new AtomicReference<>();
 
     public void decline(String customerId, String reason) {
@@ -48,6 +49,11 @@ public final class FakePayments implements PaymentGateway {
     public void failNext(int count, boolean afterCharging) {
         failAfterCharging = afterCharging;
         failures.set(count);
+    }
+
+    /** While down, money cannot be given back. */
+    public void setRefundsDown(boolean down) {
+        refundsDown = down;
     }
 
     /** Runs {@code action} inside the next charge, before the processor decides. */
@@ -86,7 +92,17 @@ public final class FakePayments implements PaymentGateway {
     }
 
     @Override
+    public synchronized void undo(String chargeKey) {
+        requireRefundsUp();
+        Charge charge = byKey.get(chargeKey);
+        if (charge != null && charge.approved() && !refundsByKey.containsKey("undo-" + chargeKey)) {
+            refund("undo-" + chargeKey, charge.id(), charges.get(charge.id()).amount());
+        }
+    }
+
+    @Override
     public synchronized void refund(String key, String chargeId, Money amount) {
+        requireRefundsUp();
         if (refundsByKey.containsKey(key)) {
             return;
         }
@@ -100,6 +116,12 @@ public final class FakePayments implements PaymentGateway {
         }
         refundedByCharge.put(chargeId, after);
         refundsByKey.put(key, amount);
+    }
+
+    private void requireRefundsUp() {
+        if (refundsDown) {
+            throw new PaymentUnavailableException("The card processor is unreachable");
+        }
     }
 
     /** Distinct charge attempts (retries with the same key are not counted). */

@@ -281,6 +281,49 @@ class AirportOperationsTest {
     }
 
     @Test
+    @DisplayName("Rebooking keeps an onward flight that still goes, with its seat and check-in, even when that flight is full")
+    void rebookingKeepsAFullOnwardFlight() {
+        // Given
+        String f205 = airline.flight("205", airline.sfo, airline.ord, "07:10", Duration.ofHours(4));
+        BookingView ann = airline.bookAndPay(List.of(adult("Ann")), F201, F202);
+        reservations.selectSeat(ann.locator(), F202, "P1", "2C");
+        airline.bookAndPay(adults(8), F202);
+        airline.bookAndPay(adults(3), F202);
+        airline.bookAndPay(adults(9), F101);
+        airline.bookAndPay(adults(3), F101);
+        airline.before(F201, Duration.ofHours(3));
+        airline.departures.checkIn(ann.locator(), F202);
+
+        // When
+        airline.disruptions.cancelFlight(F201, "a technical fault");
+
+        // Then
+        BookingView moved = reservations.booking(ann.locator());
+        assertThat(moved.flightIds()).containsExactly(f205, F202);
+        assertThat(moved.segment(F202).status()).isEqualTo(CouponStatus.CHECKED_IN);
+        assertThat(moved.seatOf(F202, "P1")).isEqualTo("2C");
+        assertThat(reservations.check()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A refund that fails does not stop the airline from looking after everyone else on a cancelled flight")
+    void aFailedRefundDoesNotStrandTheOthers() {
+        // Given
+        BookingView ann = airline.bookAndPay(List.of(adult("Ann", Tier.GOLD)), F501);
+        BookingView bob = airline.bookAndPay(List.of(adult("Bob")), F501);
+        airline.payments.timeOutNextRefund();
+
+        // When
+        DisruptionReport report = airline.disruptions.cancelFlight(F501, "a storm");
+        reservations.expireHolds();
+
+        // Then
+        assertThat(report.refunded()).containsExactly(ann.locator(), bob.locator());
+        assertThat(airline.payments.refunds()).containsExactlyInAnyOrder(Money.of("125.00"), Money.of("125.00"));
+        assertThat(reservations.check()).isEmpty();
+    }
+
+    @Test
     @DisplayName("Rebooking a cancelled outbound flight keeps the return journey of a round trip")
     void aRoundTripKeepsItsReturn() {
         // Given
@@ -321,6 +364,40 @@ class AirportOperationsTest {
         assertThat(airline.notifier.about(bob.locator())).contains("Flight 101 now uses a Tinier; your new seats are 2B");
         assertThat(airline.catalog.flight(F101).cabin(Cabin.ECONOMY).capacity()).isEqualTo(8);
         assertThat(reservations.check()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A seat that becomes an exit row on the new aircraft is taken back, so no child is left sitting there")
+    void aNewExitRowGivesUpItsSeats() {
+        // Given
+        AircraftType exitInFront = AircraftType.builder("Exit in front").cabin(Cabin.BUSINESS, 1, 1, "AB")
+                .cabin(Cabin.ECONOMY, 2, 4, "AB|CD").exitRows(2).infantLimit(2).build();
+        BookingView family = airline.bookAndPay(List.of(adult("Ann"), child("Cleo")), F101);
+        airline.before(F101, Duration.ofHours(2));
+        airline.departures.checkIn(family.locator(), F101);
+
+        // When
+        airline.disruptions.changeAircraft(F101, exitInFront);
+
+        // Then
+        assertThat(family.seatOf(F101, "P2")).isNull();
+        assertThat(reservations.booking(family.locator()).seatOf(F101, "P2")).startsWith("3");
+        assertThat(reservations.check()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A trip that has been flown cannot be cancelled")
+    void aFlownTripCannotBeCancelled() {
+        // Given
+        BookingView ann = airline.bookAndPay(List.of(adult("Ann")), F101);
+        airline.before(F101, Duration.ofHours(2));
+        airline.departures.checkIn(ann.locator(), F101);
+        airline.departures.closeFlight(F101);
+
+        // When / Then
+        assertThatThrownBy(() -> reservations.cancel(ann.locator()))
+                .hasMessage("Booking " + ann.locator() + " has no flights left to cancel");
+        assertThat(reservations.booking(ann.locator()).status()).isEqualTo(BookingStatus.TICKETED);
     }
 
     @Test

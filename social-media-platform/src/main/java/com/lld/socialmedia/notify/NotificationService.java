@@ -34,8 +34,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *       back; after reading, what was seen stays seen.</li>
  *   <li>Mentions and replies notify only users who may see the post: a followers-only post mentioning a
  *       non-follower tells them nothing.</li>
- *   <li>Blocks, mutes and deletions made later also apply to old notifications, because they are checked when the
- *       inbox is read.</li>
+ *   <li>Blocks, mutes, deletions and privacy changes made later also apply to old notifications, because they are
+ *       checked when the inbox is read.</li>
  * </ul>
  */
 public final class NotificationService implements PostListener, GraphListener {
@@ -308,7 +308,7 @@ public final class NotificationService implements PostListener, GraphListener {
             return null;
         }
         Post post = note.postId() == null ? null : store.get(note.postId());
-        if (note.postId() != null && (post == null || post.deleted())) {
+        if (note.postId() != null && (post == null || !visibility.canSee(me, post))) {
             return null;
         }
         return new Notification(note.id(), note.type(), note.postId(), actors, describe(note.type(), actors, post),

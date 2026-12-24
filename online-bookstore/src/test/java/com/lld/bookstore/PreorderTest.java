@@ -249,4 +249,40 @@ class PreorderTest {
         t.store.search.refresh();
         assertThat(t.store.check()).isEmpty();
     }
+
+    @Test
+    @DisplayName("Cancelling a preorder whose charge got no answer gives the money back")
+    void cancellingAfterALostAnswerGivesTheMoneyBack() {
+        // Given
+        Order order = t.buy("ann", WINTER_EB);
+        t.reachReleaseDay();
+        t.payments.failNext(1, true);
+        t.store.orders.releaseDue();
+
+        // When
+        t.store.orders.cancel(order.id(), WINTER_EB);
+
+        // Then
+        assertThat(order.line(WINTER_EB).status()).isEqualTo(CANCELLED);
+        assertThat(t.payments.net()).isEqualTo(Money.ZERO);
+    }
+
+    @Test
+    @DisplayName("An edition withdrawn while its preorder is charged without an answer: the preorder is cancelled, not charged by the next run")
+    void aWithdrawalDuringALostAnswerCancelsThePreorder() {
+        // Given
+        Order order = t.buy("ann", WINTER_EB);
+        t.reachReleaseDay();
+        t.payments.duringNextCharge(() -> t.store.withdraw(WINTER_EB));
+        t.payments.failNext(1, true);
+
+        // When
+        t.store.orders.releaseDue();
+        t.store.orders.releaseDue();
+
+        // Then
+        assertThat(order.line(WINTER_EB).status()).isEqualTo(CANCELLED);
+        assertThat(t.payments.net()).isEqualTo(Money.ZERO);
+        assertThat(t.store.orders.check()).isEmpty();
+    }
 }

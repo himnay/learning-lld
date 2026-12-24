@@ -25,6 +25,7 @@ import com.lld.hotel.pricing.PricingEngine;
 import com.lld.hotel.pricing.Quote;
 import com.lld.hotel.pricing.RatePlan;
 import com.lld.hotel.pricing.WeekendRule;
+import com.lld.hotel.support.FlakyPayments;
 import com.lld.hotel.support.MutableClock;
 import com.lld.hotel.support.RecordingNotifier;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,6 +72,7 @@ class HotelServiceTest {
 
     private final MutableClock clock = new MutableClock(MONDAY_MORNING);
     private final SimulatedPaymentGateway payments = new SimulatedPaymentGateway();
+    private final FlakyPayments flaky = new FlakyPayments(payments);
     private final RecordingNotifier notifier = new RecordingNotifier();
     private final AtomicInteger requests = new AtomicInteger();
     private HotelService hotel;
@@ -885,6 +887,147 @@ class HotelServiceTest {
         assertThat(payments.openHolds(card(arriving))).isZero();
     }
 
+    @Test
+    @DisplayName("A payment without an answer is undone, so a guest whose hold then expires has paid nothing")
+    void anUnansweredPrepaymentIsUndone() {
+        // Given
+        Booking booking = hold("DBL", WEEKEND, RatePlan.NON_REFUNDABLE);
+        flaky.loseNextAnswer();
+
+        // When
+        Throwable noAnswer = catchThrowable(() -> hotel.confirm(booking.id(), "card-1"));
+        clock.advance(Duration.ofMinutes(10));
+        hotel.runNightAudit();
+
+        // Then
+        assertThat(noAnswer).hasMessage("Payment gateway timed out");
+        assertThat(booking.status()).isEqualTo(BookingStatus.EXPIRED);
+        assertThat(payments.netCharged("card-1")).isEqualTo(Money.ZERO);
+    }
+
+    @Test
+    @DisplayName("After a payment without an answer the guest can pay with another card, and only that one is charged")
+    void anotherCardWorksAfterAnUnansweredPayment() {
+        // Given
+        Booking booking = hold("DBL", WEEKEND, RatePlan.NON_REFUNDABLE);
+        flaky.loseNextAnswer();
+        catchThrowable(() -> hotel.confirm(booking.id(), "card-1"));
+
+        // When
+        hotel.confirm(booking.id(), "card-2");
+        hotel.runNightAudit();
+
+        // Then
+        assertThat(booking.status()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(payments.netCharged("card-1")).isEqualTo(Money.ZERO);
+        assertThat(payments.netCharged("card-2")).isEqualTo(Money.of("232.32"));
+    }
+
+    @Test
+    @DisplayName("A guest whose check-out payment got no answer can still check out, even if the bill has grown since")
+    void checkOutWorksAfterAnUnansweredPayment() {
+        // Given
+        Booking booking = checkedIn("DBL", MONDAY_NIGHT);
+        hotel.runNightAudit();
+        flaky.loseNextAnswer();
+        catchThrowable(() -> hotel.checkOut(booking.id()));
+        hotel.postCharge(booking.id(), "Coffee", Money.of("3.50"));
+
+        // When
+        Receipt receipt = hotel.checkOut(booking.id());
+        hotel.runNightAudit();
+
+        // Then
+        assertThat(receipt.paidAtCheckOut()).isEqualTo(Money.of("113.50"));
+        assertThat(payments.netCharged(card(booking))).isEqualTo(Money.of("113.50"));
+    }
+
+    @Test
+    @DisplayName("A cancellation stands even if the payment provider does not answer, and is settled later")
+    void aCancellationStandsWhenTheProviderDoesNotAnswer() {
+        // Given
+        Booking free = confirmed("DBL", WEEKEND, RatePlan.FLEXIBLE);
+        Booking late = confirmed("DBL", MONDAY_NIGHT, RatePlan.FLEXIBLE);
+
+        // When
+        flaky.loseNextAnswer();
+        hotel.cancel(free.id());
+        flaky.loseNextAnswer();
+        hotel.cancel(late.id());
+        hotel.runNightAudit();
+
+        // Then
+        assertThat(List.of(free, late)).extracting(Booking::status).containsOnly(BookingStatus.CANCELLED);
+        assertThat(payments.openHolds(card(free))).isZero();
+        assertThat(payments.netCharged(card(late))).isEqualTo(Money.of("110.00"));
+        assertThat(hotel.roomsLeft("DBL", WEEKEND)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("The night audit reports a payment the provider has not confirmed, until it is")
+    void theAuditReportsUnconfirmedPayments() {
+        // Given: a guest who never comes
+        Booking booking = confirmed("DBL", MONDAY_NIGHT, RatePlan.FLEXIBLE);
+        flaky.loseNextAnswer();
+
+        // When
+        AuditReport monday = hotel.runNightAudit();
+        AuditReport tuesday = hotel.runNightAudit();
+
+        // Then
+        assertThat(monday.noShows()).containsExactly(booking.id());
+        assertThat(monday.failures()).containsExactly("Payments the provider has not confirmed: 1");
+        assertThat(tuesday.failures()).isEmpty();
+        assertThat(payments.netCharged(card(booking))).isEqualTo(Money.of("110.00"));
+    }
+
+    @Test
+    @DisplayName("A date change whose card hold got no answer leaves one hold on the card, not two")
+    void anUnansweredDateChangeLeavesOneCardHold() {
+        // Given
+        Booking booking = confirmed("DBL", THURSDAY_TO_SATURDAY, RatePlan.FLEXIBLE);
+        flaky.loseNextAnswer();
+        catchThrowable(() -> hotel.changeDates(booking.id(), WEEKEND));
+
+        // When
+        hotel.changeDates(booking.id(), WEEKEND);
+        hotel.runNightAudit();
+
+        // Then
+        assertThat(booking.stay()).isEqualTo(WEEKEND);
+        assertThat(payments.openHolds(card(booking))).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A mail server that is down cannot undo a cancellation or free its room twice")
+    void aFailingMessageDoesNotFreeTheRoomTwice() {
+        // Given
+        Booking booking = confirmed("DBL", WEEKEND, RatePlan.FLEXIBLE);
+        confirmed("DBL", WEEKEND, RatePlan.FLEXIBLE);
+        notifier.goDown();
+
+        // When
+        catchThrowable(() -> hotel.cancel(booking.id()));
+        catchThrowable(() -> hotel.cancel(booking.id()));
+
+        // Then
+        assertThat(booking.status()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(hotel.sold("DBL", WEEKEND.checkIn())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A hold for tonight cannot be confirmed once the night audit has closed that night")
+    void aHoldForANightThatIsOverExpires() {
+        // Given
+        Booking booking = hold("DBL", MONDAY_NIGHT, RatePlan.NON_REFUNDABLE);
+        hotel.runNightAudit();
+
+        // When / Then
+        assertThatThrownBy(() -> hotel.confirm(booking.id(), "card-1"))
+                .hasMessage("Your hold has expired; please search again");
+        assertThat(payments.netCharged("card-1")).isEqualTo(Money.ZERO);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private HotelService newHotel(int doubleOverbookingPercent) {
@@ -892,7 +1035,7 @@ class HotelServiceTest {
                 new WeekendRule(Set.of(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY), 20),
                 new OccupancyRule(List.of(new OccupancyRule.Step(50, 10), new OccupancyRule.Step(80, 25)))), 10);
         HotelService service = new HotelService(HotelSettings.defaults("Harbourlight Hotel", LISBON), clock, pricing,
-                payments, notifier, RoomAssigner.preferencesFirst());
+                flaky, notifier, RoomAssigner.preferencesFirst());
         service.addRoomType(new RoomType("DBL", "Double", 2, Money.of("100.00"), 1), doubleOverbookingPercent);
         service.addRoomType(new RoomType("ACC", "Accessible Double", 2, Money.of("100.00"), 1), 0);
         service.addRoomType(new RoomType("STE", "Suite", 4, Money.of("250.00"), 2), 0);

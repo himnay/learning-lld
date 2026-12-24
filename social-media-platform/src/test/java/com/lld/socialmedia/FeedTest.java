@@ -385,4 +385,20 @@ class FeedTest {
         assertThatThrownBy(() -> t.p.feed.latest("ann", null, 0)).hasMessage("A page holds 1 to 100 posts");
         assertThatThrownBy(() -> t.p.feed.latest("ann", null, 101)).hasMessage("A page holds 1 to 100 posts");
     }
+
+    @Test
+    @DisplayName("An unfollow heard only after the user has followed again does not take the posts out of the feed")
+    void aLateUnfollowKeepsThePosts() {
+        // Given
+        TestPlatform t = new TestPlatform();
+        t.users("ann", "bob");
+        t.follow("bob", "ann");
+        t.post("ann", "Still here");
+
+        // When
+        t.p.feed.unfollowed("bob", "ann");
+
+        // Then
+        assertThat(t.latest("bob")).containsExactly("ann: Still here");
+    }
 }

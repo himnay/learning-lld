@@ -172,12 +172,12 @@ public final class OtpDemo {
         System.out.println("Delivered by " + system.courier().receipts(sent.id()).get(0).provider() + ":");
         print(smsPrimary.lastText());
         String code = codeIn(smsPrimary.lastText());
-        System.out.println("Typed \"12a456\": " + refusal(() -> codes.verify(sent.id(), "12a456", IP))
+        System.out.println("Typed \"12a456\": " + refusal(() -> codes.verify(sent.id(), Purpose.LOGIN, "12a456", IP))
                 + " (refused before a try is counted)");
-        System.out.println("Typed " + wrong(code) + ": " + codes.verify(sent.id(), wrong(code), IP).message());
+        System.out.println("Typed " + wrong(code) + ": " + codes.verify(sent.id(), Purpose.LOGIN, wrong(code), IP).message());
         String spaced = code.substring(0, 3) + " " + code.substring(3);
-        System.out.println("Typed \"" + spaced + "\": " + codes.verify(sent.id(), spaced, IP).message());
-        System.out.println("Typed again: " + codes.verify(sent.id(), spaced, IP).message());
+        System.out.println("Typed \"" + spaced + "\": " + codes.verify(sent.id(), Purpose.LOGIN, spaced, IP).message());
+        System.out.println("Typed again: " + codes.verify(sent.id(), Purpose.LOGIN, spaced, IP).message());
     }
 
     private void resending() {
@@ -191,7 +191,7 @@ public final class OtpDemo {
         clock.advance(Duration.ofSeconds(60));
         System.out.println("After 60 s more: " + describe(codes.resend(first.id(), IP)));
         System.out.println("A fourth: " + refusal(() -> codes.resend(first.id(), IP)));
-        System.out.println("The first code, arriving last: " + codes.verify(first.id(), firstCode, IP).message());
+        System.out.println("The first code, arriving last: " + codes.verify(first.id(), Purpose.LOGIN, firstCode, IP).message());
     }
 
     private void payment() {
@@ -201,8 +201,8 @@ public final class OtpDemo {
         print(smsPrimary.lastText());
         String code = codeIn(smsPrimary.lastText());
         System.out.println("Malware swaps in 1200.00 EUR to account 9911: "
-                + codes.verify(payment.id(), code, "1200.00 EUR to account 9911", IP).message());
-        System.out.println("The payment ana saw: " + codes.verify(payment.id(), code, shown, IP).message());
+                + codes.verify(payment.id(), Purpose.TRANSACTION, "1200.00 EUR to account 9911", code, IP).message());
+        System.out.println("The payment ana saw: " + codes.verify(payment.id(), Purpose.TRANSACTION, shown, code, IP).message());
     }
 
     private void enumeration() {
@@ -213,7 +213,7 @@ public final class OtpDemo {
         System.out.println("Reset for ana@mail.example: " + describe(real));
         System.out.println("Reset for nobody@mail.example: " + describe(decoy));
         System.out.println("Emails actually sent: " + (mailer.count() - before) + ", to " + mailer.lastTo());
-        System.out.println("A code typed for the decoy: " + codes.verify(decoy.id(), "123456", IP).message());
+        System.out.println("A code typed for the decoy: " + codes.verify(decoy.id(), Purpose.PASSWORD_RESET, "123456", IP).message());
     }
 
     private void abuse() {
@@ -244,7 +244,7 @@ public final class OtpDemo {
             ChallengeView challenge = codes.send(SendRequest.sms(target, Purpose.CONTACT, "198.51.100.50"));
             String code = codeIn(smsPrimary.lastText());
             for (int i = 0; i < 5; i++) {
-                last = codes.verify(challenge.id(), wrong(code), "198.51.100.50").message();
+                last = codes.verify(challenge.id(), Purpose.LOGIN, wrong(code), "198.51.100.50").message();
             }
         }
         System.out.println("Tenth wrong code in a row for " + target + ": " + last);

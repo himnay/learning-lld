@@ -73,6 +73,7 @@ public final class CheckoutService {
         Money shippingFee = Money.ZERO;
         Money total = Money.ZERO;
         String authorizationId;
+        boolean paymentInDoubt; // asked for a hold, and no answer so far
         boolean answeredPending;
 
         Saga(CheckoutRequest request, String fingerprint, Instant now) {
@@ -283,6 +284,7 @@ public final class CheckoutService {
             throw fail(saga, soldOutWhilePaying(gone), recovering);
         }
         saga.attempts++;
+        saga.paymentInDoubt = true;
         Authorization answer;
         try {
             answer = payments.authorize("auth-" + saga.id(), saga.request.customerId(), saga.total);
@@ -290,6 +292,7 @@ public final class CheckoutService {
             note(saga, "no answer from the card provider (attempt " + saga.attempts + ")");
             return false;
         }
+        saga.paymentInDoubt = false;
         if (!answer.approved()) {
             throw fail(saga, new PaymentDeclinedException(answer.reason()), recovering);
         }
@@ -359,11 +362,10 @@ public final class CheckoutService {
      */
     private boolean releasePayment(Saga saga) {
         try {
-            if (saga.authorizationId == null && saga.attempts > 0) {
+            if (saga.paymentInDoubt) {
                 Authorization answer = payments.authorize("auth-" + saga.id(), saga.request.customerId(), saga.total);
-                if (answer.approved()) {
-                    saga.authorizationId = answer.id();
-                }
+                saga.paymentInDoubt = false;
+                saga.authorizationId = answer.id(); // null if the provider declined
             }
             if (saga.authorizationId != null) {
                 payments.voidAuthorization("void-" + saga.id(), saga.authorizationId);

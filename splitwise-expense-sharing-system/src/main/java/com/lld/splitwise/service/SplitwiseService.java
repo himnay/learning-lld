@@ -52,12 +52,11 @@ public final class SplitwiseService {
 
     public User registerUser(String name, String email) {
         String normalized = email.trim().toLowerCase(Locale.ROOT);
-        String id = "U" + ids.incrementAndGet();
-        if (userIdByEmail.putIfAbsent(normalized, id) != null) {
+        User user = new User("U" + ids.incrementAndGet(), name, normalized);
+        if (userIdByEmail.putIfAbsent(normalized, user.id()) != null) {
             throw new IllegalArgumentException("Email already registered: " + normalized);
         }
-        User user = new User(id, name, normalized);
-        users.put(id, user);
+        users.put(user.id(), user);
         return user;
     }
 
@@ -118,7 +117,8 @@ public final class SplitwiseService {
 
     /**
      * "Delete" = append a reversal (the ledger is append-only, so history and audit survive).
-     * Idempotent: deleting twice returns the same reversal. Editing = delete + add.
+     * Idempotent: deleting twice returns the same reversal. Editing = delete + add. Everyone in the
+     * entry must still be a member, or a person who left the group would get a balance again.
      */
     public Expense deleteExpense(String groupId, String expenseId) {
         GroupLedger group = group(groupId);
@@ -132,6 +132,8 @@ public final class SplitwiseService {
             if (existing != null) {
                 return existing;
             }
+            requireMember(group, original.paidBy());
+            original.splits().forEach(split -> requireMember(group, split.userId()));
             Expense reversal = new Expense(nextId("E"), group.id, "Reversal of: " + original.description(),
                     original.paidBy(), original.amount(), original.splitType(), original.splits(),
                     ExpenseKind.REVERSAL, original.id(), clock.instant());
@@ -146,8 +148,12 @@ public final class SplitwiseService {
         return result;
     }
 
-    /** {@code from} pays {@code to}. Rejects paying more than is owed. Idempotent per key. */
+    /**
+     * {@code from} pays {@code to}, either a direct debt or a payment from {@link #suggestedSettlements}.
+     * Rejects paying more than is owed. Idempotent per key.
+     */
     public Expense settleUp(String idempotencyKey, String groupId, String from, String to, Money amount) {
+        Objects.requireNonNull(idempotencyKey, "idempotencyKey");
         if (from.equals(to) || amount == null || !amount.isPositive()) {
             throw new IllegalArgumentException("Invalid settlement");
         }
@@ -161,10 +167,9 @@ public final class SplitwiseService {
             }
             requireMember(group, from);
             requireMember(group, to);
-            Money owed = group.balances.netOwed(from, to);
-            if (amount.compareTo(owed) > 0) {
-                Money due = owed.isNegative() ? Money.ZERO : owed;
-                throw new IllegalStateException(from + " owes " + to + " only " + due + ", cannot pay " + amount);
+            Money payable = group.balances.payable(from, to);
+            if (amount.compareTo(payable) > 0) {
+                throw new IllegalStateException(from + " can pay " + to + " only " + payable + ", not " + amount);
             }
             Expense settlement = new Expense(nextId("E"), group.id, "Settlement", from, amount, SplitType.EXACT,
                     List.of(new Split(to, amount)), ExpenseKind.SETTLEMENT, null, clock.instant());

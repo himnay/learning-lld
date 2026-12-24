@@ -6,12 +6,17 @@ package com.lld.ridesharing.model;
  */
 public final class Rider {
 
+    /** One payment of the balance, always sent with the same key, card and amount. */
+    public record Settlement(String key, String card, Money amount) {
+    }
+
     private final String id;
     private final String name;
     private final Rating rating = new Rating();
     private volatile String cardToken;
     private Money unpaid = Money.ZERO;
     private int settlements;
+    private Settlement settlement;
 
     public Rider(String id, String name, String cardToken) {
         this.id = id;
@@ -47,13 +52,24 @@ public final class Rider {
         unpaid = unpaid.plus(amount);
     }
 
-    /** Key for the next payment of the balance: a retry after a timeout reuses it, a later balance gets a new one. */
-    public synchronized String nextSettlementKey() {
-        return id + "/balance-" + (settlements + 1);
+    /**
+     * The payment of the balance. Until the provider answers, it stays the same, even if the rider has a new card or
+     * owes more by now. What was added meanwhile is left for the next payment.
+     */
+    public synchronized Settlement settlement() {
+        if (settlement == null) {
+            settlement = new Settlement(id + "/balance-" + (settlements + 1), cardToken, unpaid);
+        }
+        return settlement;
     }
 
-    public synchronized void settled(Money amount) {
-        unpaid = unpaid.minus(amount);
+    public synchronized void settlementDeclined() {
+        settlement = null;
+    }
+
+    public synchronized void settled() {
+        unpaid = unpaid.minus(settlement.amount());
+        settlement = null;
         settlements++;
     }
 

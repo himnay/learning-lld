@@ -1,6 +1,5 @@
 package com.lld.filestorage.node;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -10,8 +9,8 @@ public final class FileNode extends Node {
 
     private final List<FileVersion> versions = new ArrayList<>();
 
-    public FileNode(String id, String name, String parentId, String ownerId, FileVersion first, Instant now) {
-        super(id, name, parentId, ownerId, now);
+    public FileNode(String id, String name, String parentId, String ownerId, FileVersion first) {
+        super(id, name, parentId, ownerId);
         versions.add(first);
     }
 
@@ -31,9 +30,8 @@ public final class FileNode extends Node {
         return current().number() + 1;
     }
 
-    public void addVersion(FileVersion version, Instant now) {
+    public void addVersion(FileVersion version) {
         versions.add(version);
-        touch(now);
     }
 
     /** Drops the oldest versions beyond {@code keep} (never the current one) and returns them. */

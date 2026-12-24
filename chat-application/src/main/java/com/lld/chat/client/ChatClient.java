@@ -58,7 +58,7 @@ public final class ChatClient implements EventSink {
     }
 
     public void disconnect() {
-        service.disconnect(userId, deviceId);
+        service.disconnect(userId, deviceId, this);
     }
 
     @Override
@@ -91,6 +91,8 @@ public final class ChatClient implements EventSink {
             if (missing.isEmpty()) {
                 break;
             }
+            // a jump means the skipped range is hidden from this user (removed, then added again): start after it
+            applied.merge(conversationId, missing.getFirst().seq() - 1, Math::max);
             missing.forEach(e -> buffer.putIfAbsent(e.seq(), e));
             drain(conversationId);
         }
@@ -120,7 +122,8 @@ public final class ChatClient implements EventSink {
         switch (event) {
             case MessagePosted posted -> conversation.put(posted.seq(), posted.message());
             case MessageEdited edited -> conversation.computeIfPresent(edited.targetSeq(),
-                    (seq, message) -> message.withText(edited.text(), edited.at()));
+                    (seq, message) -> message.deleted() || edited.text() == null // deleted since: nothing to show
+                            ? message : message.withText(edited.text(), edited.at()));
             case MessageDeleted deleted -> conversation.computeIfPresent(deleted.targetSeq(),
                     (seq, message) -> message.asDeleted());
             case MemberJoined joined -> { }

@@ -12,6 +12,7 @@ import com.lld.parkinglot.model.TicketStatus;
 import com.lld.parkinglot.model.Vehicle;
 import com.lld.parkinglot.observer.ParkingEventListener;
 import com.lld.parkinglot.payment.CashPaymentProcessor;
+import com.lld.parkinglot.payment.Charge;
 import com.lld.parkinglot.payment.PaymentMode;
 import com.lld.parkinglot.payment.PaymentProcessor;
 import com.lld.parkinglot.payment.PaymentResult;
@@ -92,7 +93,9 @@ public final class ParkingLot {
         Ticket ticket = new Ticket(nextTicketId(), vehicle, spot, clock.instant(), currentTariff.get());
         // Authoritative duplicate check. The loser of a race compensates by freeing its bay.
         if (activeByPlate.putIfAbsent(vehicle.licensePlate(), ticket) != null) {
-            floors.get(spot.floor()).release(spot, vehicle);
+            ParkingFloor floor = floors.get(spot.floor());
+            floor.release(spot, vehicle);
+            notifyListeners(listener -> listener.onAvailabilityChanged(floor));
             throw new VehicleAlreadyParkedException(vehicle.licensePlate());
         }
         tickets.put(ticket.id(), ticket);
@@ -133,8 +136,7 @@ public final class ParkingLot {
         if (ticket.status() == TicketStatus.PAID) {
             return ticket.receipt().orElseThrow();
         }
-        PaymentProcessor processor = processors.get(mode);
-        if (processor == null) {
+        if (!processors.containsKey(mode)) {
             throw new IllegalArgumentException("Payment mode " + mode + " is not accepted here");
         }
         // CAS ACTIVE -> PROCESSING is a per-ticket lock: two exit gates cannot charge the same ticket.
@@ -145,16 +147,17 @@ public final class ParkingLot {
             throw new IllegalStateException("Ticket " + ticket.id() + " is being processed at another gate");
         }
         try {
-            Instant exitTime = clock.instant();
-            BigDecimal amount = feeAt.apply(exitTime);
-            PaymentResult result = amount.signum() == 0
-                    ? PaymentResult.success("FREE")
-                    : processor.pay(ticket.id(), amount); // ticket id doubles as the idempotency key
+            // If the last charge got no answer, it may have gone through. Send that one again, not a new one.
+            Charge charge = ticket.unansweredCharge().orElseGet(() -> {
+                Instant now = clock.instant();
+                return new Charge(mode, feeAt.apply(now), now);
+            });
+            PaymentResult result = pay(ticket, charge);
             if (!result.success()) {
                 throw new PaymentFailedException(ticket.id(), result.failureReason());
             }
             Receipt receipt = new Receipt(ticket.id(), ticket.vehicle().licensePlate(), ticket.spot().id(),
-                    ticket.entryTime(), exitTime, amount, mode, result.reference());
+                    ticket.entryTime(), charge.exitTime(), charge.amount(), charge.mode(), result.reference());
             ticket.markPaid(receipt);
             floors.get(ticket.spot().floor()).release(ticket.spot(), ticket.vehicle());
             activeByPlate.remove(ticket.vehicle().licensePlate(), ticket);
@@ -164,6 +167,17 @@ public final class ParkingLot {
             ticket.compareAndSetStatus(TicketStatus.PROCESSING, TicketStatus.ACTIVE);
             throw e;
         }
+    }
+
+    /** The ticket id doubles as the idempotency key. The charge stays on the ticket until there is an answer. */
+    private PaymentResult pay(Ticket ticket, Charge charge) {
+        if (charge.amount().signum() == 0) {
+            return PaymentResult.success("FREE");
+        }
+        ticket.setUnansweredCharge(charge);
+        PaymentResult result = processors.get(charge.mode()).pay(ticket.id(), charge.amount());
+        ticket.setUnansweredCharge(null);
+        return result;
     }
 
     /**
@@ -182,16 +196,14 @@ public final class ParkingLot {
     /** Blocks a bay for maintenance. Safe to call while gates are allocating. */
     public void markSpotOutOfService(int floorNumber, String spotId) {
         ParkingFloor floor = floor(floorNumber);
-        boolean wasFree = floor.markOutOfService(spotId);
-        ParkingSpot spot = floor.spot(spotId);
-        notifyListeners(listener -> listener.onSpotOutOfService(spot, wasFree));
+        floor.markOutOfService(spotId);
+        notifyListeners(listener -> listener.onAvailabilityChanged(floor));
     }
 
     public void returnSpotToService(int floorNumber, String spotId) {
         ParkingFloor floor = floor(floorNumber);
-        boolean nowFree = floor.returnToService(spotId);
-        ParkingSpot spot = floor.spot(spotId);
-        notifyListeners(listener -> listener.onSpotBackInService(spot, nowFree));
+        floor.returnToService(spotId);
+        notifyListeners(listener -> listener.onAvailabilityChanged(floor));
     }
 
     public Optional<Ticket> ticket(String ticketId) {
@@ -200,10 +212,6 @@ public final class ParkingLot {
 
     public void addListener(ParkingEventListener listener) {
         listeners.add(Objects.requireNonNull(listener, "listener"));
-    }
-
-    public void removeListener(ParkingEventListener listener) {
-        listeners.remove(listener);
     }
 
     public List<ParkingFloor> floors() {

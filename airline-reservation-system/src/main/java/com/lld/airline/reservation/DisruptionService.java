@@ -74,8 +74,9 @@ public final class DisruptionService {
 
     /**
      * Puts a different aircraft on a flight. Capacity and overbooking limits follow the new seat map. Whoever held a
-     * seat that no longer exists loses it: checked-in parties get new seats together if they fit, the others choose
-     * again or get seats at check-in. A bigger aircraft may clear the waitlist. Returns the bookings that lost seats.
+     * seat that no longer exists, or is now in an exit row, loses it: checked-in parties get new seats together if
+     * they fit, the others choose again or get seats at check-in. A bigger aircraft may clear the waitlist. Returns
+     * the bookings that lost seats.
      */
     public List<String> changeAircraft(String flightId, AircraftType replacement) {
         FlightInventory flight = reservations.catalog().flight(flightId);

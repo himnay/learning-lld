@@ -17,6 +17,7 @@ public final class Booking {
     private final Instant createdAt;
     private final Instant holdExpiresAt;
     private final AtomicReference<BookingStatus> status = new AtomicReference<>(BookingStatus.PENDING_PAYMENT);
+    private volatile boolean maybeCharged;
     private volatile String paymentReference;
     private volatile BigDecimal refundedAmount = BigDecimal.ZERO;
 
@@ -41,6 +42,15 @@ public final class Booking {
         if (!status.compareAndSet(BookingStatus.PAYMENT_IN_PROGRESS, BookingStatus.CONFIRMED)) {
             throw new IllegalStateException("Booking " + id + " is not being paid");
         }
+    }
+
+    public void setMaybeCharged(boolean maybeCharged) {
+        this.maybeCharged = maybeCharged;
+    }
+
+    /** True once a charge was sent, unless the provider answered that it was declined. */
+    public boolean maybeCharged() {
+        return maybeCharged;
     }
 
     public void recordRefund(BigDecimal refund) {

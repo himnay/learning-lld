@@ -26,6 +26,7 @@ import com.lld.fooddelivery.pricing.DiscountRule.PercentOff;
 import com.lld.fooddelivery.pricing.PriceBreakdown;
 import com.lld.fooddelivery.service.DeliverySettings;
 import com.lld.fooddelivery.service.FoodDeliveryService;
+import com.lld.fooddelivery.support.FlakyPayments;
 import com.lld.fooddelivery.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,8 +63,10 @@ class FoodDeliveryServiceTest {
 
     private final MutableClock clock = new MutableClock(Instant.parse("2026-06-05T11:00:00Z")); // 13:00 in Berlin
     private final SimulatedPaymentGateway payments = new SimulatedPaymentGateway();
+    private final FlakyPayments flaky = new FlakyPayments(payments);
     private final List<Offer> offers = new CopyOnWriteArrayList<>();
     private final List<OrderEvent> events = new CopyOnWriteArrayList<>();
+    private volatile boolean pushIsDown;
     private FoodDeliveryService service;
     private Restaurant spice;
     private MenuItem curry;
@@ -72,8 +75,12 @@ class FoodDeliveryServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new FoodDeliveryService(clock, payments, DeliverySettings.defaults(), new NearestPartnerStrategy(),
-                offers::add);
+        service = new FoodDeliveryService(clock, flaky, DeliverySettings.defaults(), new NearestPartnerStrategy(), offer -> {
+            offers.add(offer);
+            if (pushIsDown) {
+                throw new IllegalStateException("Push service is down");
+            }
+        });
         service.addListener(events::add);
         spice = service.catalog().addRestaurant("Spice Route", CENTER, Set.of("Indian"),
                 OpeningHours.daily("10:00", "23:00", "Europe/Berlin"), Duration.ofMinutes(15), 6);
@@ -794,6 +801,135 @@ class FoodDeliveryServiceTest {
             assertThat(payments.captured(order.authorizationId())).isEqualTo(Money.of("25.58"));
             assertThat(order.refunded()).isEqualTo(refunds.getOrDefault(order.id(), Money.ZERO));
         });
+    }
+
+    @Test
+    @DisplayName("A refund whose answer was lost is sent again, and the customer gets the money once")
+    void aRefundWhoseAnswerWasLostIsPaidOnce() {
+        // Given
+        Order order = standardOrder();
+        deliver(order, partnerAt("Ravi", 1, 0));
+        flaky.loseNextAnswer();
+
+        // When
+        Money refund = service.reportMissingItems(alice, order.id(), Map.of(naan.id(), 1));
+        service.processTimeouts();
+
+        // Then
+        assertThat(refund).isEqualTo(Money.of("2.63"));
+        assertThat(payments.refunded(order.authorizationId())).isEqualTo(Money.of("2.63"));
+        assertThatThrownBy(() -> service.reportMissingItems(alice, order.id(), Map.of(naan.id(), 1)))
+                .hasMessage("You ordered 1 x Garlic Naan and 1 already refunded");
+    }
+
+    @Test
+    @DisplayName("A cancellation stands even if the payment provider does not answer, and the money follows later")
+    void aCancellationStandsWhenTheProviderDoesNotAnswer() {
+        // Given
+        Order free = standardOrder();
+        Order cooking = standardOrder();
+        service.acceptOrder(spice.id(), cooking.id(), null);
+
+        // When
+        flaky.loseNextAnswer();
+        service.cancel(alice, free.id(), Money.ZERO);
+        flaky.loseNextAnswer();
+        service.cancel(alice, cooking.id(), Money.of("11.29"));
+        service.processTimeouts();
+
+        // Then
+        assertThat(List.of(free, cooking)).allSatisfy(o -> assertThat(o.status()).isEqualTo(OrderStatus.CANCELLED));
+        assertThat(payments.state(free.authorizationId())).isEqualTo(State.VOIDED);
+        assertThat(payments.captured(cooking.authorizationId())).isEqualTo(Money.of("11.29"));
+        assertThat(cooking.charged()).isEqualTo(Money.of("11.29"));
+    }
+
+    @Test
+    @DisplayName("One failing payment or push message does not stop the timer for the other orders")
+    void oneFailureDoesNotStopTheTimer() {
+        // Given
+        partnerAt("Ravi", 1, 0);
+        partnerAt("Mei", 2, 0);
+        Order offered = standardOrder();
+        service.acceptOrder(spice.id(), offered.id(), null);
+        Order silent = standardOrder();
+        Order alsoSilent = standardOrder();
+        clock.advance(Duration.ofMinutes(5));
+        flaky.loseNextAnswer();
+        pushIsDown = true;
+
+        // When
+        service.processTimeouts();
+
+        // Then
+        assertThat(silent.status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(alsoSilent.status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(service.dispatch().openOffer(offered.id()).orElseThrow().offeredAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    @DisplayName("A new checkout never reuses the card hold of an earlier one, even with the same key")
+    void aNewCheckoutGetsItsOwnCardHold() {
+        // Given
+        service.addToCart(alice, naan.id(), 1);
+        Quote small = service.checkout(alice, HOME, null, Money.ZERO);
+        flaky.loseNextAnswer();
+        assertThatThrownBy(() -> service.placeOrder(alice, small.id(), "tap-1")).hasMessage("Payment gateway timed out");
+        service.addToCart(alice, curry.id(), 2);
+        Quote large = service.checkout(alice, HOME, null, Money.ZERO);
+
+        // When
+        Order order = service.placeOrder(alice, large.id(), "tap-1");
+        deliver(order, partnerAt("Ravi", 1, 0));
+
+        // Then
+        assertThat(payments.captured(order.authorizationId())).isEqualTo(large.price().total());
+    }
+
+    @Test
+    @DisplayName("A first-order coupon works once, even with two checkouts open at the same time")
+    void aFirstOrderCouponWorksOnce() {
+        // Given
+        service.coupons().define(Coupon.builder("WELCOME", new FlatOff(Money.of("5.00"))).firstOrderOnly().build());
+        service.addToCart(alice, curry.id(), 2);
+        Quote one = service.checkout(alice, HOME, "WELCOME", Money.ZERO);
+        Quote two = service.checkout(alice, HOME, "WELCOME", Money.ZERO);
+
+        // When
+        service.placeOrder(alice, one.id(), "k1");
+
+        // Then
+        assertThatThrownBy(() -> service.placeOrder(alice, two.id(), "k2")).hasMessage("You have already used coupon WELCOME");
+    }
+
+    @Test
+    @DisplayName("A partner who declined is not asked again when the next partner hands the order back")
+    void aDeclineIsRememberedAfterAHandBack() {
+        // Given
+        DeliveryPartner ravi = partnerAt("Ravi", 1, 0);
+        DeliveryPartner mei = partnerAt("Mei", 2, 0);
+        DeliveryPartner tom = partnerAt("Tom", 4, 0);
+        Order order = standardOrder();
+        service.acceptOrder(spice.id(), order.id(), null);
+        service.declineOffer(ravi.id(), order.id());
+        service.acceptOffer(mei.id(), order.id());
+
+        // When
+        service.handBack(mei.id(), order.id());
+
+        // Then
+        assertThat(lastOffer().partnerId()).isEqualTo(tom.id());
+    }
+
+    @Test
+    @DisplayName("Once an order is over, the customer can no longer follow the partner")
+    void trackingHidesThePartnerOnceTheOrderIsOver() {
+        // Given
+        Order order = standardOrder();
+        deliver(order, partnerAt("Ravi", 1, 0));
+
+        // When / Then
+        assertThat(service.track(alice, order.id()).partnerLocation()).isNull();
     }
 
     private Order standardOrder() { // 2 curries and a naan to HOME: 21.50 food, 25.58 in total

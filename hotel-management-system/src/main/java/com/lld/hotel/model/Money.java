@@ -47,10 +47,6 @@ public record Money(long cents) implements Comparable<Money> {
         return cents > 0;
     }
 
-    public boolean isNegative() {
-        return cents < 0;
-    }
-
     public boolean isGreaterThan(Money other) {
         return cents > other.cents;
     }

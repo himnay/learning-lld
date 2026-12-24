@@ -1,7 +1,7 @@
 package com.lld.fooddelivery.service;
 
 import com.lld.fooddelivery.FoodDeliveryException;
-import com.lld.fooddelivery.cart.CartService;
+import com.lld.fooddelivery.cart.Cart;
 import com.lld.fooddelivery.cart.CartSnapshot;
 import com.lld.fooddelivery.catalog.RestaurantCatalog;
 import com.lld.fooddelivery.catalog.RestaurantResult;
@@ -54,8 +54,11 @@ import java.util.function.Supplier;
  * <p>
  * Concurrency: each order has its own lock and every status change runs under it, so the customer, the
  * restaurant, the partner and the timeout job can act on the same order at once and exactly one wins each
- * race. Payment calls for an order happen under that order's lock (only that order waits), so money and
- * status never disagree. Events are published after the lock is released.
+ * race. Events are published after the lock is released.
+ * <p>
+ * Money: an order's status is decided first and is final. What the customer owes for it (the total, a
+ * cancellation fee or nothing) is noted in the same locked step and then sent to the payment provider. If the
+ * provider does not answer, {@link #processTimeouts} sends the same request again until it does.
  */
 public final class FoodDeliveryService {
 
@@ -63,11 +66,14 @@ public final class FoodDeliveryService {
 
     private record Placement(String quoteId, CompletableFuture<Order> result) { }
 
+    /** Money promised to a customer. The key stays the same however often the refund is sent. */
+    private record Refund(String key, Order order, Money amount) { }
+
     private final Clock clock;
     private final PaymentGateway payments;
     private final DeliverySettings settings;
     private final RestaurantCatalog catalog = new RestaurantCatalog();
-    private final CartService carts = new CartService();
+    private final Map<String, Cart> carts = new ConcurrentHashMap<>();
     private final CouponService coupons = new CouponService();
     private final PriceCalculator calculator;
     private final DispatchService dispatch;
@@ -75,11 +81,13 @@ public final class FoodDeliveryService {
     private final Map<String, Quote> quotes = new ConcurrentHashMap<>();
     private final Map<String, Order> orders = new ConcurrentHashMap<>();
     private final Map<String, Placement> placements = new ConcurrentHashMap<>();
-    private final Set<String> pendingCaptures = ConcurrentHashMap.newKeySet();
+    private final Map<String, Money> unsettled = new ConcurrentHashMap<>(); // order id -> to take; zero releases the hold
+    private final Set<Refund> unsentRefunds = ConcurrentHashMap.newKeySet();
     private final List<OrderListener> listeners = new CopyOnWriteArrayList<>();
     private final AtomicLong customerIds = new AtomicLong();
     private final AtomicLong quoteIds = new AtomicLong();
     private final AtomicLong orderIds = new AtomicLong();
+    private final AtomicLong refundIds = new AtomicLong();
 
     public FoodDeliveryService(Clock clock, PaymentGateway payments, DeliverySettings settings,
                                AssignmentStrategy strategy, OfferListener offerListener) {
@@ -124,31 +132,27 @@ public final class FoodDeliveryService {
     }
 
     public CartSnapshot addToCart(String customerId, String itemId, int quantity, boolean startNewCart) {
-        customer(customerId);
         MenuItem item = catalog.item(itemId);
         if (!item.isAvailable()) {
             throw new FoodDeliveryException(item.name() + " is not available right now");
         }
         Restaurant restaurant = catalog.restaurant(item.restaurantId());
-        return carts.cart(customerId).add(restaurant, item, quantity, settings.maxQuantityPerItem(), startNewCart);
+        return cartOf(customerId).add(restaurant, item, quantity, settings.maxQuantityPerItem(), startNewCart);
     }
 
     public CartSnapshot removeFromCart(String customerId, String itemId) {
-        customer(customerId);
-        return carts.cart(customerId).remove(itemId);
+        return cartOf(customerId).remove(itemId);
     }
 
     public CartSnapshot cart(String customerId) {
-        customer(customerId);
-        return carts.cart(customerId).snapshot();
+        return cartOf(customerId).snapshot();
     }
 
     // ---- checkout and placement ------------------------------------------------------------------------
 
     /** Prices the cart for delivery to {@code dropoff}. The quote is what {@link #placeOrder} will charge. */
     public Quote checkout(String customerId, GeoPoint dropoff, String couponCode, Money tip) {
-        customer(customerId);
-        CartSnapshot cart = carts.cart(customerId).snapshot();
+        CartSnapshot cart = cartOf(customerId).snapshot();
         if (cart.isEmpty()) {
             throw new FoodDeliveryException("Your cart is empty");
         }
@@ -203,7 +207,7 @@ public final class FoodDeliveryService {
             }
         }
         try {
-            Order order = place(customerId, quoteId, key);
+            Order order = place(customerId, quoteId);
             mine.result().complete(order);
             return order;
         } catch (RuntimeException e) {
@@ -213,13 +217,11 @@ public final class FoodDeliveryService {
         }
     }
 
-    private Order place(String customerId, String quoteId, String paymentKey) {
+    private Order place(String customerId, String quoteId) {
         Instant now = clock.instant();
-        Quote quote = quotes.remove(quoteId); // claiming the quote makes it single-use
-        if (quote == null || !quote.customerId().equals(customerId)) {
-            if (quote != null) {
-                quotes.put(quoteId, quote);
-            }
+        Quote quote = quotes.get(quoteId);
+        if (quote == null || !quote.customerId().equals(customerId)
+                || !quotes.remove(quoteId, quote)) { // removing the quote makes it single-use
             throw new FoodDeliveryException("Quote " + quoteId + " was not found or has already been used");
         }
         if (!now.isBefore(quote.expiresAt())) {
@@ -246,7 +248,8 @@ public final class FoodDeliveryService {
                 coupons.redeem(quote.couponCode(), customerId, orderId);
                 couponRedeemed = true;
             }
-            Authorization authorization = payments.authorize(paymentKey, customerId, quote.price().total());
+            // The quote's id is the key: a repeated attempt finds the same hold, another checkout gets its own.
+            Authorization authorization = payments.authorize(quoteId, customerId, quote.price().total());
             if (!authorization.approved()) {
                 throw new FoodDeliveryException("Payment declined: " + authorization.declineReason());
             }
@@ -254,7 +257,7 @@ public final class FoodDeliveryService {
             OrderEvent event = order.event("order placed", now);
             orders.put(orderId, order);
             placed = true;
-            carts.cart(customerId).clearIfVersion(quote.cartVersion());
+            cartOf(customerId).clearIfVersion(quote.cartVersion());
             publish(event);
             return order;
         } finally {
@@ -293,6 +296,7 @@ public final class FoodDeliveryService {
             requireRestaurant(order, restaurantId);
             return rejectLocked(order, restaurantId, reason, now);
         });
+        settle(order);
         afterNoCharge(order, true);
         endDispatch(order, event.partnerId());
         publish(event);
@@ -365,9 +369,8 @@ public final class FoodDeliveryService {
     }
 
     /**
-     * Delivered: now, and only now, the full amount is captured. The food has been handed over, so a failing
-     * gateway must not undo that: the order is marked delivered first and a failed capture is retried by
-     * {@link #processTimeouts} (the authorisation keeps the money held meanwhile).
+     * Delivered: now, and only now, the full amount is taken. The food has been handed over, and a payment
+     * provider that is down cannot undo that.
      */
     public void deliver(String partnerId, String orderId) {
         Order order = order(orderId);
@@ -379,12 +382,12 @@ public final class FoodDeliveryService {
             }
             order.moveTo(OrderStatus.DELIVERED, now, partnerId, "delivered");
             order.setDeliveredAt(now);
-            pendingCaptures.add(orderId); // owed from this moment, atomically: refunds wait until it is taken
+            unsettled.put(orderId, order.price().total());
             return order.event("delivered", now);
         });
         dispatch.release(partnerId, orderId, true);
         publish(event);
-        capture(order);
+        settle(order);
     }
 
     // ---- customer, after placing -----------------------------------------------------------------------
@@ -405,16 +408,12 @@ public final class FoodDeliveryService {
             if (fee.isGreaterThan(acceptedFee)) {
                 throw new FoodDeliveryException("Cancelling now costs " + fee + "; confirm the fee to cancel");
             }
-            if (fee.isZero()) {
-                payments.voidAuthorization(order.authorizationId());
-            } else {
-                payments.capture(order.authorizationId(), fee);
-            }
             order.moveTo(OrderStatus.CANCELLED, now, customerId,
                     fee.isZero() ? "cancelled free of charge" : "cancelled with a fee of " + fee);
-            order.setCharged(fee);
+            unsettled.put(orderId, fee);
             return new Outcome(fee, before, order.event("cancelled by the customer", now));
         });
+        settle(order);
         if (outcome.fee().isZero()) {
             afterNoCharge(order, outcome.before() == OrderStatus.PLACED);
         }
@@ -429,7 +428,9 @@ public final class FoodDeliveryService {
         Instant now = clock.instant();
         return locked(order, () -> {
             String partnerId = order.partnerId();
-            GeoPoint partnerAt = partnerId == null ? null : dispatch.location(partnerId).orElse(null);
+            // Only while they carry this order: afterwards their location is none of the customer's business.
+            GeoPoint partnerAt = partnerId == null || order.status().isTerminal() ? null
+                    : dispatch.location(partnerId).orElse(null);
             return new OrderTracking(order.id(), order.status(), partnerId, partnerAt, estimate(order, partnerAt, now));
         });
     }
@@ -456,24 +457,25 @@ public final class FoodDeliveryService {
 
     /**
      * Refunds dishes that did not arrive: what the customer paid for them (after the coupon) plus their tax.
-     * A dish can be refunded at most as many times as it was ordered, and never more than was charged.
+     * A dish can be refunded at most as many times as it was ordered, and never more than was charged. The
+     * claim is recorded first, so it counts once even if the provider does not answer the refund.
      */
     public Money reportMissingItems(String customerId, String orderId, Map<String, Integer> missing) {
         Order order = order(orderId);
         Instant now = clock.instant();
-        return locked(order, () -> {
+        Refund promised = locked(order, () -> {
             requireCustomer(order, customerId);
             if (order.status() != OrderStatus.DELIVERED) {
                 throw new FoodDeliveryException("Missing items can be reported after delivery");
             }
-            if (pendingCaptures.contains(order.id())) {
+            if (unsettled.containsKey(orderId)) {
                 throw new FoodDeliveryException("Your payment is still being processed; please try again shortly");
             }
             if (now.isAfter(order.deliveredAt().plus(settings.missingItemWindow()))) {
                 throw new FoodDeliveryException("Missing items must be reported within "
                         + settings.missingItemWindow().toHours() + " hours of delivery");
             }
-            Money refund = Money.ZERO;
+            Money amount = Money.ZERO;
             Map<String, Integer> claimed = new HashMap<>();
             for (Map.Entry<String, Integer> entry : missing.entrySet()) {
                 OrderLine line = order.line(entry.getKey());
@@ -482,21 +484,29 @@ public final class FoodDeliveryService {
                     throw new FoodDeliveryException("You ordered " + line.quantity() + " x " + line.name()
                             + (already > 0 ? " and " + already + " already refunded" : ""));
                 }
-                refund = refund.plus(refundFor(order.price(), line.unitPrice().times(entry.getValue())));
+                amount = amount.plus(refundFor(order.price(), line.unitPrice().times(entry.getValue())));
                 claimed.put(line.itemId(), entry.getValue());
             }
-            refund = refund.min(order.charged().minus(order.refunded()));
-            if (refund.isPositive()) {
-                payments.refund(order.authorizationId(), refund);
+            amount = amount.min(order.charged().minus(order.refunded()));
+            order.recordRefund(amount, claimed);
+            Refund refund = new Refund("refund-" + refundIds.incrementAndGet(), order, amount);
+            if (amount.isPositive()) {
+                unsentRefunds.add(refund);
             }
-            order.recordRefund(refund, claimed);
             return refund;
         });
+        if (promised.amount().isPositive()) {
+            send(promised);
+        }
+        return promised.amount();
     }
 
     // ---- background ------------------------------------------------------------------------------------
 
-    /** Run every few seconds by a scheduler: auto-rejects silent restaurants, expires offers and quotes. */
+    /**
+     * Run every few seconds by a scheduler: rejects orders of silent restaurants, expires offers and quotes, and
+     * sends payments again that the provider has not confirmed.
+     */
     public void processTimeouts() {
         Instant now = clock.instant();
         for (Order order : orders.values()) {
@@ -504,6 +514,7 @@ public final class FoodDeliveryService {
                 OrderEvent event = locked(order, () -> order.status() == OrderStatus.PLACED
                         ? rejectLocked(order, "system", "the restaurant did not respond in time", now) : null);
                 if (event != null) {
+                    settle(order);
                     afterNoCharge(order, true);
                     endDispatch(order, null);
                     publish(event);
@@ -511,7 +522,8 @@ public final class FoodDeliveryService {
             }
         }
         dispatch.expireOffers();
-        List.copyOf(pendingCaptures).forEach(orderId -> capture(order(orderId)));
+        unsettled.keySet().forEach(orderId -> settle(order(orderId)));
+        unsentRefunds.forEach(this::send);
         quotes.values().removeIf(quote -> !now.isBefore(quote.expiresAt()));
     }
 
@@ -533,29 +545,43 @@ public final class FoodDeliveryService {
         }
     }
 
-    /** Takes the money owed for a delivered order. Safe to repeat: a second call finds nothing owed. */
-    private void capture(Order order) {
+    /** Takes what a finished order costs, or releases the hold if that is nothing. Safe to repeat. */
+    private void settle(Order order) {
         locked(order, () -> {
-            if (!pendingCaptures.contains(order.id())) {
-                return null; // the delivering thread and the scheduler raced; the other one already took it
+            Money amount = unsettled.get(order.id());
+            if (amount == null) {
+                return null; // the scheduler was faster
             }
             try {
-                payments.capture(order.authorizationId(), order.price().total());
-                order.setCharged(order.price().total());
-                pendingCaptures.remove(order.id());
+                if (amount.isZero()) {
+                    payments.voidAuthorization(order.authorizationId());
+                } else {
+                    payments.capture(order.authorizationId(), amount);
+                }
+                order.setCharged(amount);
+                unsettled.remove(order.id());
             } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "Capture failed for " + order.id() + ", will retry: " + e);
+                LOG.log(System.Logger.Level.WARNING, "Payment of " + order.id() + " not confirmed, will retry: " + e);
             }
             return null;
         });
+    }
+
+    private void send(Refund refund) {
+        try {
+            payments.refund(refund.key(), refund.order().authorizationId(), refund.amount());
+            unsentRefunds.remove(refund);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, refund.key() + " not confirmed, will retry: " + e);
+        }
     }
 
     private OrderEvent rejectLocked(Order order, String by, String reason, Instant now) {
         if (!order.status().canMoveTo(OrderStatus.REJECTED)) {
             throw new FoodDeliveryException("Order " + order.id() + " is " + order.status().label() + " and cannot be rejected");
         }
-        payments.voidAuthorization(order.authorizationId());
         order.moveTo(OrderStatus.REJECTED, now, by, reason);
+        unsettled.put(order.id(), Money.ZERO);
         return order.event("rejected: " + reason, now);
     }
 
@@ -610,12 +636,11 @@ public final class FoodDeliveryService {
                 && o.status() != OrderStatus.CANCELLED && o.status() != OrderStatus.REJECTED);
     }
 
-    private Customer customer(String customerId) {
-        Customer customer = customers.get(customerId);
-        if (customer == null) {
+    private Cart cartOf(String customerId) {
+        if (!customers.containsKey(customerId)) {
             throw new FoodDeliveryException("Unknown customer " + customerId);
         }
-        return customer;
+        return carts.computeIfAbsent(customerId, id -> new Cart());
     }
 
     private void publish(OrderEvent event) {

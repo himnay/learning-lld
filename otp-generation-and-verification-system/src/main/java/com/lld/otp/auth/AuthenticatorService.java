@@ -350,7 +350,7 @@ public final class AuthenticatorService {
         return rewrapped;
     }
 
-    /** Forgets setups never confirmed and lockout states a day quiet. Returns the setups forgotten. */
+    /** Forgets setups never confirmed and lockout states quiet for 30 days. Returns the setups forgotten. */
     public int sweep() {
         Instant now = clock.instant();
         int forgotten = 0;

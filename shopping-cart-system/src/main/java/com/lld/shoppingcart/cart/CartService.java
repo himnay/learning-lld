@@ -200,13 +200,7 @@ public final class CartService {
     public Cart applyCoupon(String cartId, String code) {
         String normalised = Coupon.normalise(code);
         Instant now = clock.instant();
-        requireNotGuessing(cartId, now);
-        Coupon coupon = coupons.find(normalised).orElse(null);
-        if (coupon == null) {
-            recordBadCode(cartId, now);
-            throw new CartException("This code is not valid");
-        }
-        if (coupon.hasEnded(now)) {
+        if (knownCoupon(cartId, normalised, now).hasEnded(now)) {
             throw new CartException("This code has expired");
         }
         return change(cartId, cart -> {
@@ -410,25 +404,18 @@ public final class CartService {
         }
     }
 
-    private void requireNotGuessing(String cartId, Instant now) {
-        Deque<Instant> attempts = badCodes.get(cartId);
-        if (attempts == null) {
-            return;
-        }
-        synchronized (attempts) {
-            while (!attempts.isEmpty() && !attempts.peekFirst().isAfter(now.minus(settings.badCodeWindow()))) {
-                attempts.pollFirst();
-            }
-            if (attempts.size() >= settings.badCodeLimit()) {
+    /** Finds the coupon. Checking and counting unknown codes is one step, so a burst of guesses can't slip through. */
+    private Coupon knownCoupon(String cartId, String code, Instant now) {
+        Deque<Instant> misses = badCodes.computeIfAbsent(cartId, id -> new ArrayDeque<>());
+        synchronized (misses) {
+            misses.removeIf(at -> !at.isAfter(now.minus(settings.badCodeWindow())));
+            if (misses.size() >= settings.badCodeLimit()) {
                 throw new CartException("Too many invalid codes; please try again later");
             }
-        }
-    }
-
-    private void recordBadCode(String cartId, Instant now) {
-        Deque<Instant> attempts = badCodes.computeIfAbsent(cartId, id -> new ArrayDeque<>());
-        synchronized (attempts) {
-            attempts.addLast(now);
+            return coupons.find(code).orElseThrow(() -> {
+                misses.addLast(now);
+                return new CartException("This code is not valid");
+            });
         }
     }
 

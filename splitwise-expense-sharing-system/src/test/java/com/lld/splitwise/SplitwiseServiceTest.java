@@ -19,10 +19,14 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -200,6 +204,126 @@ class SplitwiseServiceTest {
     }
 
     @Test
+    @DisplayName("Every suggested payment can be recorded, and then nobody owes anything")
+    void theSuggestedPlanCanBePaid() {
+        // Given: a owes b and b owes c, so the plan is a -> c, who share no expense
+        equal("k1", b, "10", a);
+        equal("k2", c, "10", b);
+        assertThat(service.suggestedSettlements(trip.id())).containsExactly(new Transaction(a, c, Money.of("10")));
+
+        // When
+        service.settleUp("pay", trip.id(), a, c, Money.of("10"));
+
+        // Then
+        assertThat(service.netBalances(trip.id())).isEmpty();
+        assertThat(service.pairwiseDebts(trip.id())).isEmpty();
+        assertThat(service.verifyLedger(trip.id())).isTrue();
+        assertThat(service.removeMember(trip.id(), b).memberIds()).doesNotContain(b);
+    }
+
+    @Test
+    @DisplayName("Debts in a circle cancel out, so everyone is settled")
+    void debtsInACircleCancelOut() {
+        // When: a owes b, b owes c, c owes a
+        equal("k1", b, "10", a);
+        equal("k2", c, "10", b);
+        equal("k3", a, "10", c);
+
+        // Then
+        assertThat(service.suggestedSettlements(trip.id())).isEmpty();
+        assertThat(service.pairwiseDebts(trip.id())).isEmpty();
+        assertThat(service.removeMember(trip.id(), a).memberIds()).doesNotContain(a);
+    }
+
+    @Test
+    @DisplayName("Random groups can always pay their plan, in parts too, without losing a cent")
+    void randomPlansCanBePaid() {
+        Random random = new Random(7);
+        for (int round = 0; round < 200; round++) {
+            // Given
+            List<String> people = new ArrayList<>(List.of(a, b, c));
+            for (int i = 0; i < 4; i++) {
+                people.add(service.registerUser("P", "p" + round + "-" + i + "@example.com").id());
+            }
+            String group = service.createGroup("G", people).id();
+            for (int i = 0; i < 8; i++) {
+                Collections.shuffle(people, random);
+                service.addExpense(ExpenseRequest.equal("k" + i, group, "x", people.getFirst(),
+                        Money.ofCents(1 + random.nextInt(9_999)), people.subList(0, 1 + random.nextInt(7))));
+            }
+
+            // When: each payment is made in two parts
+            int key = 0;
+            for (Transaction payment : service.suggestedSettlements(group)) {
+                Money half = Money.ofCents((payment.amount().cents() + 1) / 2);
+                service.settleUp("pay" + key++, group, payment.from(), payment.to(), half);
+                Money rest = payment.amount().minus(half);
+                if (rest.isPositive()) {
+                    service.settleUp("pay" + key++, group, payment.from(), payment.to(), rest);
+                }
+                assertThat(service.netBalances(group).values().stream().reduce(Money.ZERO, Money::plus))
+                        .isEqualTo(Money.ZERO);
+            }
+
+            // Then
+            assertThat(service.pairwiseDebts(group)).isEmpty();
+            assertThat(service.verifyLedger(group)).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("Deleting an expense cannot give a person who left a new balance")
+    void deleteNeedsEveryoneStillInTheGroup() {
+        // Given
+        Expense dinner = equal("k1", a, "90", a, b, c);
+        service.settleUp("pay", trip.id(), b, a, Money.of("30"));
+        service.removeMember(trip.id(), b);
+
+        // When / Then
+        assertThatThrownBy(() -> service.deleteExpense(trip.id(), dinner.id()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not a member");
+        assertThat(service.netBalances(trip.id())).containsOnlyKeys(a, c);
+
+        // When: b comes back
+        service.addMember(trip.id(), b);
+        service.deleteExpense(trip.id(), dinner.id());
+
+        // Then: b paid 30 for a dinner that no longer counts
+        assertThat(service.amountOwed(trip.id(), a, b)).isEqualTo(Money.of("30"));
+    }
+
+    @Test
+    @DisplayName("A payment needs a key, or a double tap would pay twice")
+    void settleUpNeedsAKey() {
+        // Given
+        equal("k1", a, "90", a, b, c);
+
+        // When / Then
+        assertThatThrownBy(() -> service.settleUp(null, trip.id(), b, a, Money.of("10")))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("idempotencyKey");
+        assertThat(service.amountOwed(trip.id(), b, a)).isEqualTo(Money.of("30"));
+    }
+
+    @Test
+    @DisplayName("Many retries at the same moment create one expense")
+    void simultaneousRetriesCreateOneExpense() throws Exception {
+        // When
+        List<Future<Expense>> results = new ArrayList<>();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 200; i++) {
+                results.add(pool.submit(() -> equal("same", a, "90", a, b, c)));
+            }
+        }
+
+        // Then
+        Expense first = results.getFirst().get();
+        for (Future<Expense> result : results) {
+            assertThat(result.get()).isSameAs(first);
+        }
+        assertThat(service.ledger(trip.id())).containsExactly(first);
+    }
+
+    @Test
     @DisplayName("Concurrent expenses keep balances exact")
     void concurrentExpensesKeepBalancesExact() throws InterruptedException {
         // When
@@ -264,5 +388,15 @@ class SplitwiseServiceTest {
 
         // Then
         assertThat(user.email()).isEqualTo("zed@example.com");
+    }
+
+    @Test
+    @DisplayName("A failed registration does not block the email")
+    void aFailedRegistrationDoesNotBlockTheEmail() {
+        // Given
+        assertThatThrownBy(() -> service.registerUser(null, "zed@example.com")).isInstanceOf(NullPointerException.class);
+
+        // When / Then
+        assertThat(service.registerUser("Zed", "zed@example.com").name()).isEqualTo("Zed");
     }
 }

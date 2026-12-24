@@ -11,9 +11,17 @@ public final class RecordingNotifier implements Notifier {
 
     private final List<String> guestMessages = new CopyOnWriteArrayList<>();
     private final List<String> staffMessages = new CopyOnWriteArrayList<>();
+    private volatile boolean down;
+
+    public void goDown() {
+        down = true;
+    }
 
     @Override
     public void toGuest(Guest guest, String message) {
+        if (down) {
+            throw new IllegalStateException("Mail server is down");
+        }
         guestMessages.add(guest.name() + ": " + message);
     }
 

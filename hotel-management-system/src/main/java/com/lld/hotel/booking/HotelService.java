@@ -10,6 +10,7 @@ import com.lld.hotel.model.Money;
 import com.lld.hotel.model.Room;
 import com.lld.hotel.model.RoomStatus;
 import com.lld.hotel.model.RoomType;
+import com.lld.hotel.payment.PaymentDeclinedException;
 import com.lld.hotel.payment.PaymentGateway;
 import com.lld.hotel.pricing.PricingEngine;
 import com.lld.hotel.pricing.Quote;
@@ -26,14 +27,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * The hotel's front office: search, holds, confirmation, changes and cancellation; check-in with room
@@ -42,6 +47,10 @@ import java.util.function.Supplier;
  * <p>Concurrency: inventory is locked per room type, each booking has its own lock, rooms change by
  * compare-and-set and one night audit runs at a time. Locks are always taken in the order audit, booking,
  * then waiting queue, inventory, housekeeping or room, so they cannot deadlock.
+ *
+ * <p>Payments: the provider may act and its answer still get lost. A payment the guest is waiting for is then
+ * undone later ({@link #pay}); one the guest does not wait for is sent again until it is confirmed
+ * ({@link #send}). Both are safe because every request can be repeated without a second effect.
  *
  * <p>Dates: a business date, not the wall clock, decides which night it is. The night audit closes the day
  * (at 2 a.m. it is still "yesterday") and moves the business date on.
@@ -72,6 +81,7 @@ public final class HotelService {
     private final Map<String, Claim> claims = new ConcurrentHashMap<>();
     private final Map<String, Deque<String>> waiting = new ConcurrentHashMap<>();
     private final Map<String, LocalDate> outOfOrderUntil = new ConcurrentHashMap<>();
+    private final Queue<Runnable> unconfirmedPayments = new ConcurrentLinkedQueue<>();
     private final Object maintenance = new Object();
     private final AtomicLong bookingNumbers = new AtomicLong(1000);
     private final AtomicLong groupNumbers = new AtomicLong();
@@ -205,16 +215,16 @@ public final class HotelService {
             }
             Quote quote = booking.quote();
             if (booking.plan().prepaid()) {
-                String paymentId = payments.charge(bookingId + "/prepayment", cardToken, quote.total());
+                String paymentId = charge(booking, cardToken, quote.total());
                 booking.prepaidBy(paymentId, cardToken);
                 booking.post(businessDate, Folio.Kind.PAYMENT, "Prepayment", quote.total().negate());
             } else {
                 Money guarantee = booking.plan().cancellation().maxPenalty(quote);
-                String authorization = payments.authorize(booking.firstGuaranteeKey(), cardToken, guarantee);
+                String authorization = authorize(booking, cardToken, guarantee);
                 booking.guaranteedBy(authorization, guarantee, cardToken);
             }
             booking.moveTo(BookingStatus.CONFIRMED);
-            notifier.toGuest(booking.guest(), "Booking " + bookingId + " confirmed: " + booking.stayType().name()
+            tell(booking.guest(), "Booking " + bookingId + " confirmed: " + booking.stayType().name()
                     + ", " + booking.stay() + ", " + quote.total() + " (" + booking.plan().label() + ")");
             return booking;
         });
@@ -235,6 +245,11 @@ public final class HotelService {
             }
         }
         return expired;
+    }
+
+    /** Repeats payments the provider has not confirmed. Run every minute, and inside every night audit. */
+    public void retryPayments() {
+        unconfirmedPayments.removeIf(HotelService::confirmed);
     }
 
     /** Cancels under the rate plan's policy. Cancelling twice returns the first result and charges once. */
@@ -259,9 +274,10 @@ public final class HotelService {
             Money refunded = settlePenalty(booking, penalty, "Cancellation fee");
             inventory(booking.stayType()).release(booking.stay());
             leaveQueue(booking);
-            notifier.toGuest(booking.guest(), "Booking " + bookingId + " cancelled"
+            cancelled(booking, new Cancellation(penalty, refunded));
+            tell(booking.guest(), "Booking " + bookingId + " cancelled"
                     + (penalty.isZero() ? " free of charge" : "; cancellation fee " + penalty));
-            return cancelled(booking, new Cancellation(penalty, refunded));
+            return booking.cancellation();
         });
     }
 
@@ -290,20 +306,20 @@ public final class HotelService {
                     night -> inventory(type).occupancyWithout(night, oldStay.includesNight(night) ? 1 : 0));
             Money guarantee = booking.plan().cancellation().maxPenalty(quote);
             String newHold = guarantee.equals(booking.guaranteeAmount()) ? null
-                    : payments.authorize(booking.nextGuaranteeKey(), booking.cardToken(), guarantee);
+                    : authorize(booking, booking.cardToken(), guarantee);
             if (!inventory(type).move(booking.stay(), newStay)) {
                 if (newHold != null) {
-                    payments.voidAuthorization(newHold);
+                    release(newHold);
                 }
                 throw new HotelException("Sorry, no " + type.name() + " is free for " + newStay
                         + "; your booking is unchanged");
             }
             if (newHold != null) {
-                payments.voidAuthorization(booking.guaranteeId());
+                release(booking.guaranteeId());
                 booking.guaranteedBy(newHold, guarantee, booking.cardToken());
             }
             booking.reschedule(quote);
-            notifier.toGuest(booking.guest(), "Booking " + bookingId + " moved to " + newStay + ", " + quote.total());
+            tell(booking.guest(), "Booking " + bookingId + " moved to " + newStay + ", " + quote.total());
             return booking;
         });
     }
@@ -345,7 +361,7 @@ public final class HotelService {
                 }
                 if (roomsUsableTonight(booking.stayType()) > queue.size()) {
                     queue.addLast(bookingId);
-                    notifier.toStaff(booking.guest().name() + " is waiting for a " + booking.stayType().name());
+                    tellStaff(booking.guest().name() + " is waiting for a " + booking.stayType().name());
                     return new CheckInResult.Waiting(queue.size());
                 }
             }
@@ -402,12 +418,12 @@ public final class HotelService {
     /**
      * Settles the folio with {@code cardToken}, or the card on the booking when null, and frees the room.
      * Leaving early frees the unused nights; a flexible rate does not charge them, a non-refundable one does.
-     * At least one night is charged. The amount is worked out before charging, so a declined card leaves the
-     * stay exactly as it was.
+     * At least one night is charged. The amount is worked out before charging, so a card that is declined or a
+     * provider that does not answer leaves the stay exactly as it was.
      */
     public Receipt checkOut(String bookingId, String cardToken) {
         Booking booking = booking(bookingId);
-        Receipt receipt = booking.locked(() -> {
+        return booking.locked(() -> {
             if (booking.status() == BookingStatus.CHECKED_OUT) {
                 return booking.receipt();
             }
@@ -425,10 +441,8 @@ public final class HotelService {
             Money due = booking.folio().balance().plus(booking.quote().totalFor(toPost)).plus(earlyDeparture);
             String card = cardToken != null ? cardToken : booking.cardToken();
 
-            if (due.isPositive()) {
-                payments.charge(bookingId + "/checkout", card, due);
-            } else if (due.isNegative() && booking.prepaymentId() != null) {
-                payments.refund(bookingId + "/checkout-refund", booking.prepaymentId(), due.negate());
+            if (due.isPositive()) { // never negative: a prepaid guest pays for unused nights too
+                charge(booking, card, due);
             }
             // Paid: nothing below can fail for the guest any more.
             toPost.forEach(night -> booking.postNight(night, today));
@@ -437,26 +451,23 @@ public final class HotelService {
             }
             if (due.isPositive()) {
                 booking.post(today, Folio.Kind.PAYMENT, "Card payment", due.negate());
-            } else if (due.isNegative() && booking.prepaymentId() != null) {
-                booking.post(today, Folio.Kind.REFUND, "Refund", due.negate());
             }
             if (!unused.isEmpty()) {
                 inventory(booking.stayType()).release(new DateRange(firstUnused, stay.checkOut()));
                 booking.reschedule(booking.quote().endingOn(firstUnused));
             }
             if (booking.guaranteeId() != null) {
-                payments.voidAuthorization(booking.guaranteeId());
+                release(booking.guaranteeId());
             }
             Room room = room(booking.roomNumber());
             room.vacate(bookingId);
             housekeeping.needsCleaning(room);
             booking.moveTo(BookingStatus.CHECKED_OUT);
             Receipt result = new Receipt(bookingId, room.number(), booking.folio().entries(),
-                    due.isPositive() ? due : Money.ZERO);
+                    due);
             booking.checkedOut(result);
             return result;
         });
-        return receipt;
     }
 
     // ---------------------------------------------------------------- night audit
@@ -464,14 +475,15 @@ public final class HotelService {
     /**
      * Closes the business day: expires stale holds, posts every in-house night up to today that is not yet
      * posted, charges no-shows under their policy, relocates guests still waiting for a room, charges and flags
-     * guests who stayed on past check-out, and extends repairs that are running late. Each booking is handled under its own lock,
-     * and every step can be repeated safely, so a failed audit can simply run again.
+     * guests who stayed on past check-out, and extends repairs that are running late. Each booking is handled
+     * under its own lock, and every step can be repeated safely, so a failed audit can simply run again.
      */
     public AuditReport runNightAudit() {
         audit.lock();
         try {
             LocalDate day = businessDate;
             int holdsExpired = expireHolds();
+            retryPayments();
             int nights = 0;
             List<String> noShows = new ArrayList<>();
             List<String> relocated = new ArrayList<>();
@@ -494,6 +506,10 @@ public final class HotelService {
                     LOG.log(System.Logger.Level.WARNING, "Night audit could not process " + booking.id(), e);
                     failures.add(booking.id() + ": " + e.getMessage());
                 }
+            }
+            int unconfirmed = unconfirmedPayments.size();
+            if (unconfirmed > 0) {
+                failures.add("Payments the provider has not confirmed: " + unconfirmed);
             }
             List<String> repairsExtended = extendLateRepairs(day.plusDays(1));
             businessDate = day.plusDays(1);
@@ -682,6 +698,83 @@ public final class HotelService {
         }
     }
 
+    private String charge(Booking booking, String cardToken, Money amount) {
+        return pay(booking, key -> payments.charge(key, cardToken, amount),
+                (key, paymentId) -> payments.refund(key + "/undo", paymentId, amount));
+    }
+
+    private String authorize(Booking booking, String cardToken, Money amount) {
+        return pay(booking, key -> payments.authorize(key, cardToken, amount),
+                (key, authorizationId) -> payments.voidAuthorization(authorizationId));
+    }
+
+    /**
+     * Makes a payment the guest is waiting for. Without an answer nobody knows whether the money moved, so the
+     * attempt fails and is undone later: the same request with the same key tells what became of it, and
+     * {@code undo} gives the money back. Every attempt has its own key, so the guest can try again at once.
+     */
+    private String pay(Booking booking, UnaryOperator<String> request, BiConsumer<String, String> undo) {
+        String key = booking.nextPaymentKey();
+        try {
+            return request.apply(key);
+        } catch (PaymentDeclinedException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            unconfirmedPayments.add(() -> {
+                String id;
+                try {
+                    id = request.apply(key);
+                } catch (PaymentDeclinedException declined) {
+                    return; // no money moved
+                }
+                undo.accept(key, id);
+            });
+            throw e;
+        }
+    }
+
+    private void release(String authorizationId) {
+        send(() -> payments.voidAuthorization(authorizationId));
+    }
+
+    private void refund(Booking booking, Money amount) {
+        send(() -> payments.refund(booking.id() + "/refund", booking.prepaymentId(), amount));
+    }
+
+    /** Sends a payment that follows from a decision already made. If it fails, {@link #retryPayments} repeats it. */
+    private void send(Runnable payment) {
+        if (!confirmed(payment)) {
+            unconfirmedPayments.add(payment);
+        }
+    }
+
+    private static boolean confirmed(Runnable payment) {
+        try {
+            payment.run();
+            return true;
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Payment not confirmed, will retry: " + e);
+            return false;
+        }
+    }
+
+    /** A message that cannot be sent never undoes what it reports. */
+    private void tell(Guest guest, String message) {
+        try {
+            notifier.toGuest(guest, message);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Could not tell " + guest.name() + ": " + message, e);
+        }
+    }
+
+    private void tellStaff(String message) {
+        try {
+            notifier.toStaff(message);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Could not tell the staff: " + message, e);
+        }
+    }
+
     private Quote quote(RoomType type, DateRange stay, RatePlan plan) {
         RoomInventory inventory = inventory(type);
         return pricing.price(type, stay, plan, inventory::occupancy);
@@ -704,7 +797,7 @@ public final class HotelService {
         if (booking.plan().prepaid()) {
             Money refund = booking.quote().total().minus(penalty);
             if (refund.isPositive()) {
-                payments.refund(booking.id() + "/refund", booking.prepaymentId(), refund);
+                refund(booking, refund);
                 booking.post(today, Folio.Kind.REFUND, "Refund", refund);
             }
             if (penalty.isPositive()) {
@@ -713,11 +806,12 @@ public final class HotelService {
             return refund.isPositive() ? refund : Money.ZERO;
         }
         if (penalty.isPositive()) {
-            payments.capture(booking.guaranteeId(), penalty);
+            String guarantee = booking.guaranteeId();
+            send(() -> payments.capture(guarantee, penalty));
             booking.post(today, Folio.Kind.FEE, label, penalty);
             booking.post(today, Folio.Kind.PAYMENT, "Card payment", penalty.negate());
         } else {
-            payments.voidAuthorization(booking.guaranteeId());
+            release(booking.guaranteeId());
         }
         return Money.ZERO;
     }
@@ -785,17 +879,17 @@ public final class HotelService {
         LocalDate today = businessDate;
         if (booking.plan().prepaid()) {
             Money total = booking.quote().total();
-            payments.refund(booking.id() + "/refund", booking.prepaymentId(), total);
+            refund(booking, total);
             booking.post(today, Folio.Kind.REFUND, "Refund, relocated to " + settings.partnerHotel(), total);
         } else {
-            payments.voidAuthorization(booking.guaranteeId());
+            release(booking.guaranteeId());
         }
         inventory(booking.stayType()).release(booking.stay());
         leaveQueue(booking);
         booking.moveTo(BookingStatus.RELOCATED);
-        notifier.toGuest(booking.guest(), "We are very sorry: we have no room for you tonight. We have booked you at "
+        tell(booking.guest(), "We are very sorry: we have no room for you tonight. We have booked you at "
                 + settings.partnerHotel() + " at our expense, with transport there and back");
-        notifier.toStaff("Relocated booking " + booking.id() + " to " + settings.partnerHotel());
+        tellStaff("Relocated booking " + booking.id() + " to " + settings.partnerHotel());
         return new CheckInResult.Relocated(settings.partnerHotel());
     }
 
@@ -820,7 +914,7 @@ public final class HotelService {
                 }
                 leaveQueue(booking);
                 checkedIn(booking, room);
-                notifier.toGuest(booking.guest(), "Your room " + room.number()
+                tell(booking.guest(), "Your room " + room.number()
                         + " is ready; please collect your key at the front desk");
                 return Offered.HOUSED;
             });
@@ -874,7 +968,7 @@ public final class HotelService {
     private List<LocalDate> removeFromSale(Room room, DateRange nights) {
         List<LocalDate> oversold = inventory(room.type()).takeOutOfOrder(nights);
         if (!oversold.isEmpty()) {
-            notifier.toStaff(room.type().name() + " is sold beyond its rooms on " + oversold + " while room "
+            tellStaff(room.type().name() + " is sold beyond its rooms on " + oversold + " while room "
                     + room.number() + " is out of order");
         }
         return oversold;
@@ -913,8 +1007,9 @@ public final class HotelService {
         }
     }
 
+    /** The time is up, or the night audit has closed the first night in the meantime. */
     private boolean holdExpired(Booking booking) {
-        return !now().isBefore(booking.holdExpiresAt());
+        return !now().isBefore(booking.holdExpiresAt()) || booking.stay().checkIn().isBefore(businessDate);
     }
 
     private Instant arrival(DateRange stay) {

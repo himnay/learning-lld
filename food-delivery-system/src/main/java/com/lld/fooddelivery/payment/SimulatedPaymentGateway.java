@@ -3,14 +3,16 @@ package com.lld.fooddelivery.payment;
 import com.lld.fooddelivery.FoodDeliveryException;
 import com.lld.fooddelivery.model.Money;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * In-memory gateway with the rules of a real one: idempotent authorisation, capture at most the hold,
- * refunds at most the capture, capture idempotent. Declines are not cached, so a retry after fixing the
+ * In-memory gateway with the rules of a real one: every call can be repeated without a second effect, capture
+ * at most the hold, refunds at most the capture. Declines are not cached, so a retry after fixing the
  * card can succeed.
  */
 public final class SimulatedPaymentGateway implements PaymentGateway {
@@ -22,6 +24,7 @@ public final class SimulatedPaymentGateway implements PaymentGateway {
         State state = State.AUTHORIZED;
         Money captured = Money.ZERO;
         Money refunded = Money.ZERO;
+        final Set<String> refundKeys = new HashSet<>();
 
         Hold(Money amount) {
             this.amount = amount;
@@ -91,9 +94,12 @@ public final class SimulatedPaymentGateway implements PaymentGateway {
     }
 
     @Override
-    public void refund(String authorizationId, Money amount) {
+    public void refund(String idempotencyKey, String authorizationId, Money amount) {
         Hold hold = hold(authorizationId);
         synchronized (hold) {
+            if (hold.refundKeys.contains(idempotencyKey)) {
+                return; // a retry of a refund that already went through
+            }
             if (hold.state != State.CAPTURED) {
                 throw new FoodDeliveryException("Only captured payments can be refunded");
             }
@@ -101,6 +107,7 @@ public final class SimulatedPaymentGateway implements PaymentGateway {
                 throw new FoodDeliveryException("Refunds cannot exceed the captured " + hold.captured);
             }
             hold.refunded = hold.refunded.plus(amount);
+            hold.refundKeys.add(idempotencyKey);
         }
     }
 

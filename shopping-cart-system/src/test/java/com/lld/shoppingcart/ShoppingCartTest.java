@@ -806,6 +806,34 @@ class ShoppingCartTest {
     // ------------------------------------------------------------------ housekeeping and safety
 
     @Test
+    @DisplayName("A shopper who loses the race for the last use of a code is shown a total they can then really pay")
+    void theTotalShownAfterALostRaceCanBePaid() {
+        // Given
+        coupons.add(Coupon.builder("NEWMUG", new CategoryPercentOff("New here: 20% off kitchen", "kitchen", 20)).firstOrderOnly().build());
+        List<Cart> shoppers = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            Cart cart = carts.cartOf(carts.registerCustomer("Shopper" + i).id());
+            add(cart, "MUG", 1);
+            carts.applyCoupon(cart.id(), "NEWMUG");
+            shoppers.add(carts.applyCoupon(cart.id(), "LIMITED"));
+        }
+
+        // When
+        List<Future<Order>> attempts = race(shoppers.stream().map(cart -> reviewedRequest(cart, "race-" + cart.id())).toList());
+
+        // Then
+        for (Future<Order> attempt : attempts) {
+            if (attempt.state() == Future.State.FAILED) {
+                PricedCart shown = ((PriceChangedException) attempt.exceptionNow()).current();
+                assertThat(shown.appliedCoupons()).containsExactly("NEWMUG");
+                assertThat(checkout.checkout(new CheckoutRequest(shown.cartId(), shown.cartVersion(), shown.total(),
+                        "again-" + shown.cartId())).total()).isEqualTo(shown.total());
+            }
+        }
+        assertThat(attempts).filteredOn(attempt -> attempt.state() == Future.State.SUCCESS).hasSize(10);
+    }
+
+    @Test
     @DisplayName("Idle guest carts and old checked-out carts are deleted after 30 days; customers' active carts and orders stay")
     void idleCartsArePurged() {
         // Given
@@ -853,6 +881,27 @@ class ShoppingCartTest {
 
         // Then
         assertThat(carts.applyCoupon(cart.id(), "SAVE10").coupons()).containsExactly("SAVE10");
+    }
+
+    @Test
+    @DisplayName("Forty guesses sent at the same moment count one by one: five are looked up, the others must wait")
+    void aBurstOfGuessesIsCountedOneByOne() {
+        // Given
+        Cart cart = carts.newGuestCart();
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Cart>> guesses;
+
+        // When
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            guesses = IntStream.range(0, 40).mapToObj(i -> pool.submit(() -> {
+                start.await();
+                return carts.applyCoupon(cart.id(), "GUESS" + i);
+            })).toList();
+            start.countDown();
+        }
+
+        // Then
+        assertThat(guesses).filteredOn(guess -> guess.exceptionNow().getMessage().equals("This code is not valid")).hasSize(5);
     }
 
     @Test

@@ -255,9 +255,9 @@ class ComponentsTest {
     @DisplayName("A file keeps its versions oldest first up to a limit, and pruning never drops the current version")
     void versionsArePrunedOldestFirst() {
         // Given
-        FileNode file = new FileNode("N9", "a.txt", "N1", "U1", version(1, 10), NOW);
-        file.addVersion(version(2, 20), NOW);
-        file.addVersion(version(3, 30), NOW);
+        FileNode file = new FileNode("N9", "a.txt", "N1", "U1", version(1, 10));
+        file.addVersion(version(2, 20));
+        file.addVersion(version(3, 30));
 
         // When
         List<FileVersion> removed = file.pruneTo(2);

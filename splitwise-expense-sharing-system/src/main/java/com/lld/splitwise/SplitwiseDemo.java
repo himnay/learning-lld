@@ -6,6 +6,7 @@ import com.lld.splitwise.model.Group;
 import com.lld.splitwise.model.Money;
 import com.lld.splitwise.model.SplitInput;
 import com.lld.splitwise.model.SplitType;
+import com.lld.splitwise.model.Transaction;
 import com.lld.splitwise.service.SplitwiseService;
 import com.lld.splitwise.simplify.GreedyDebtSimplifier;
 import com.lld.splitwise.simplify.OptimalDebtSimplifier;
@@ -46,6 +47,11 @@ public final class SplitwiseDemo {
 
         service.deleteExpense(trip.id(), taxi.id());
         System.out.println("After deleting the taxi (reversal entry): " + service.netBalances(trip.id()));
+
+        for (Transaction payment : service.suggestedSettlements(trip.id())) {
+            service.settleUp("pay-" + payment, trip.id(), payment.from(), payment.to(), payment.amount());
+        }
+        System.out.println("After paying the plan: " + service.netBalances(trip.id()));
         System.out.println("Ledger entries: " + service.ledger(trip.id()).size()
                 + ", replay matches balances: " + service.verifyLedger(trip.id()));
     }

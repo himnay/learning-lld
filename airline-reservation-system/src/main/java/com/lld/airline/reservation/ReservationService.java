@@ -36,13 +36,13 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
@@ -79,7 +79,7 @@ public final class ReservationService {
             .thenComparingLong(booking -> booking.sequence);
 
     /** The outcome of moving a booking off a disrupted flight. */
-    record RebookOutcome(boolean affected, Itinerary itinerary, Instant originalArrival, double distanceKm) {
+    record RebookOutcome(boolean affected, Itinerary itinerary) {
 
         boolean rebooked() {
             return itinerary != null;
@@ -95,8 +95,12 @@ public final class ReservationService {
     private record Released(BookingView view, Money refund, List<FlightInventory> flights) {
     }
 
+    /**
+     * What to replace: segments {@code from} to {@code to} of the trip. {@code kept} are the flights among them that
+     * still go; the booking already has its seats there, so the new route may use them however full they are.
+     */
     private record RebookPlan(List<Segment> segments, int from, int to, Airport origin, Airport destination,
-                              Instant earliest, Instant arriveBy, Cabin cabin, Instant originalArrival) {
+                              Instant earliest, Instant arriveBy, Cabin cabin, Map<FlightInventory, Segment> kept) {
     }
 
     private final FlightCatalog catalog;
@@ -111,6 +115,8 @@ public final class ReservationService {
     private final Set<String> usedLocators = ConcurrentHashMap.newKeySet();
     private final Map<String, Attempt> attempts = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> waitlists = new ConcurrentHashMap<>();
+    /** Refunds the provider has not confirmed yet, by key; the sweeper sends them again. */
+    private final Map<String, Money> owedRefunds = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
 
     public ReservationService(FlightCatalog catalog, AirlineSettings settings, Clock clock, PaymentGateway payments,
@@ -195,7 +201,8 @@ public final class ReservationService {
     /**
      * Calls the provider with no lock held, then applies its answer. If the provider does not answer, the outcome is
      * unknown: the booking keeps its seats, and the same key is retried later (by the traveller or the sweeper), so
-     * the provider either returns its first answer or charges now, never twice.
+     * the provider either returns its first answer or charges now, never twice. An approval that comes after check-in
+     * has closed is too late to fly: the booking expires and the charge is refunded.
      */
     private BookingView settle(Booking booking, PaymentStart start) {
         String locator = booking.locator;
@@ -211,13 +218,17 @@ public final class ReservationService {
             throw new ReservationException("The payment provider did not answer; booking " + locator
                     + " keeps its seats while the same payment is retried, so it cannot be charged twice");
         }
-        List<Money> refund = new ArrayList<>(1);
+        List<FlightInventory> freed = new ArrayList<>();
         BookingView view = lockedBooking(booking, () -> {
+            FlightInventory first = booking.segments.getFirst().flight;
+            if (booking.status == BookingStatus.PAYMENT_PENDING && result.approved()
+                    && first.status() != FlightStatus.CANCELLED && !changesOpen(first)) {
+                freed.addAll(expire(booking));
+            }
             if (booking.status != BookingStatus.PAYMENT_PENDING) {
                 if (result.approved()) {
                     booking.paid = booking.paid.plus(start.amount());
                     booking.refunded = booking.refunded.plus(start.amount());
-                    refund.add(start.amount());
                 }
                 return null;
             }
@@ -237,7 +248,10 @@ public final class ReservationService {
             return view(booking);
         });
         if (view == null) {
-            refund.forEach(amount -> payments.refund("refund-" + start.key(), amount));
+            if (result.approved()) {
+                refund("refund-" + start.key(), start.amount());
+            }
+            clearWaitlists(freed);
             throw new ReservationException("Booking " + locator + " was cancelled while the payment ran; any charge was refunded");
         }
         if (!result.approved()) {
@@ -265,10 +279,28 @@ public final class ReservationService {
         }
     }
 
+    /** Owes the refund first and sends it second, so a provider that does not answer cannot make it disappear. */
+    private void refund(String key, Money amount) {
+        if (amount.isPositive()) {
+            owedRefunds.put(key, amount);
+            sendRefund(key, amount);
+        }
+    }
+
+    private void sendRefund(String key, Money amount) {
+        try {
+            payments.refund(key, amount);
+            owedRefunds.remove(key);
+        } catch (RuntimeException noAnswer) {
+            // still owed: the next sweep sends it again with the same key
+        }
+    }
+
     /**
      * Cancels a booking and frees its seats. A ticketed booking gets back the fare and taxes of every unflown flight
-     * if its fare is refundable or it is cancelled within 24 hours of booking a trip at least 7 days away; otherwise
-     * only the taxes. Cancelling again changes nothing.
+     * if its fare is refundable, the airline has cancelled a flight of the trip, or it is cancelled within 24 hours of booking a
+     * trip at least 7 days away; otherwise only the taxes. Cancelling again changes nothing; a flown trip cannot be
+     * cancelled.
      */
     public BookingView cancel(String locator) {
         Booking booking = lookup(locator);
@@ -283,9 +315,7 @@ public final class ReservationService {
             }
             case HELD, TICKETED -> cancelHeldOrTicketed(booking);
         });
-        if (outcome.refund().isPositive()) {
-            payments.refund("refund-" + locator, outcome.refund());
-        }
+        refund("refund-" + locator, outcome.refund());
         clearWaitlists(outcome.flights());
         return outcome.view();
     }
@@ -304,8 +334,7 @@ public final class ReservationService {
             if (segment.status == CouponStatus.CHECKED_IN) {
                 throw new ReservationException("Seats on flight " + number + " cannot be changed after check-in");
             }
-            if (flight.status() != FlightStatus.SCHEDULED
-                    || !clock.instant().isBefore(flight.flight().departure().minus(settings.checkInCloses()))) {
+            if (!changesOpen(flight)) {
                 throw new ReservationException("Seat selection for flight " + number + " has closed");
             }
             Passenger passenger = booking.passenger(passengerId);
@@ -341,7 +370,8 @@ public final class ReservationService {
     /**
      * The sweeper, run every minute or so. Expires holds whose time ran out, releasing their seats to the waitlists;
      * ends waitlist requests that can never clear because a flight's sales or the requested class stopped selling
-     * (advance purchase); and asks the provider again about payments it did not answer. Returns how many holds expired.
+     * (advance purchase); and asks the provider again about payments and refunds it did not answer. Returns how many
+     * holds expired.
      */
     public int expireHolds() {
         Instant now = clock.instant();
@@ -368,6 +398,7 @@ public final class ReservationService {
                 retryPayment(booking);
             }
         }
+        Map.copyOf(owedRefunds).forEach(this::sendRefund);
         return expired;
     }
 
@@ -628,6 +659,8 @@ public final class ReservationService {
         boolean ticketed = booking.status == BookingStatus.TICKETED;
         boolean freeWindow = !now.isAfter(booking.createdAt.plus(settings.freeCancellation()))
                 && !booking.createdAt.plus(settings.freeCancellationLead()).isAfter(booking.firstDeparture());
+        boolean cancelledByAirline = booking.segments.stream()
+                .anyMatch(segment -> segment.active && segment.flight.status() == FlightStatus.CANCELLED);
         Money refund = Money.ZERO;
         List<FlightInventory> released = new ArrayList<>();
         for (Segment segment : booking.segments) {
@@ -635,10 +668,14 @@ public final class ReservationService {
                 continue;
             }
             if (ticketed) {
-                refund = refund.plus(freeWindow || segment.refundable ? segment.value() : segment.taxTotal());
+                boolean inFull = freeWindow || cancelledByAirline || segment.refundable;
+                refund = refund.plus(inFull ? segment.value() : segment.taxTotal());
             }
             release(booking, segment);
             released.add(segment.flight);
+        }
+        if (released.isEmpty()) {
+            throw new ReservationException("Booking " + booking.locator + " has no flights left to cancel");
         }
         refund = Money.min(refund, booking.paid.minus(booking.refunded));
         booking.refunded = booking.refunded.plus(refund);
@@ -788,6 +825,12 @@ public final class ReservationService {
 
     private boolean onSale(FlightInventory flight, Instant now) {
         return now.isBefore(flight.flight().departure().minus(settings.salesCutoff()));
+    }
+
+    /** Check-in and seat changes are still possible: the flight is going, and check-in has not closed. */
+    boolean changesOpen(FlightInventory flight) {
+        return flight.status() == FlightStatus.SCHEDULED
+                && clock.instant().isBefore(flight.flight().departure().minus(settings.checkInCloses()));
     }
 
     private static int seatsOn(FlightInventory flight, List<Passenger> party) {
@@ -1018,39 +1061,44 @@ public final class ReservationService {
 
     /**
      * Moves a booking off a cancelled flight, or a flight it was offloaded from, onto the soonest-arriving
-     * alternative for the rest of that journey, in the same cabin, using any unsold seat whatever its class. The new
-     * flights must still arrive in time for the next journey. Searches without locks, then locks the booking and the
-     * old and new flights and re-checks; if the booking changed or the seats went meanwhile, it tries again.
+     * alternative for the rest of that journey, in the same cabin, using any unsold seat whatever its class, and any
+     * later flight of the trip that still goes. The new flights must still arrive in time for the next journey.
+     * Searches without locks, then locks the booking and the old and new flights and re-checks; if the booking changed
+     * or the seats went meanwhile, it tries again.
      */
     RebookOutcome rebook(Booking booking, FlightInventory disrupted, String reason) {
-        RebookPlan plan = null;
         for (int attempt = 0; attempt < 5; attempt++) {
-            plan = lockedBooking(booking, () -> plan(booking, disrupted));
+            RebookPlan plan = lockedBooking(booking, () -> plan(booking, disrupted));
             if (plan == null) {
-                return new RebookOutcome(false, null, null, 0);
+                return new RebookOutcome(false, null);
             }
-            RebookPlan current = plan;
-            double distance = current.origin().distanceKm(current.destination());
-            Optional<Itinerary> choice = search.search(current.origin(), current.destination(), current.earliest(),
-                            current.earliest().plus(settings.rebookingWindow()), current.cabin(), booking.passengers,
-                            SeatRule.protection(settings.checkInCloses())).stream()
-                    .filter(option -> current.arriveBy() == null || !option.arrival()
-                            .plus(current.destination().minimumConnection()).isAfter(current.arriveBy()))
+            SeatRule rule = rebookingRule(plan);
+            Optional<Itinerary> choice = search.search(plan.origin(), plan.destination(), plan.earliest(),
+                            plan.earliest().plus(settings.rebookingWindow()), plan.cabin(), booking.passengers, rule).stream()
+                    .filter(option -> plan.arriveBy() == null || !option.arrival()
+                            .plus(plan.destination().minimumConnection()).isAfter(plan.arriveBy()))
                     .min(ConnectionSearch.EARLIEST_ARRIVAL);
             if (choice.isEmpty()) {
-                return new RebookOutcome(true, null, current.originalArrival(), distance);
+                return new RebookOutcome(true, null);
             }
             List<FlightInventory> added = flights(choice.get().flightIds());
             List<FlightInventory> involved = new ArrayList<>(added);
-            current.segments().subList(current.from(), current.to() + 1).forEach(segment -> involved.add(segment.flight));
+            plan.segments().subList(plan.from(), plan.to() + 1).forEach(segment -> involved.add(segment.flight));
             List<FlightInventory> freed = new ArrayList<>();
-            Boolean moved = locked(List.of(booking), involved, () -> move(booking, current, added, reason, freed));
-            if (Boolean.TRUE.equals(moved)) {
+            if (locked(List.of(booking), involved, () -> move(booking, plan, rule, added, reason, freed))) {
                 clearWaitlists(freed);
-                return new RebookOutcome(true, choice.get(), current.originalArrival(), distance);
+                return new RebookOutcome(true, choice.get());
             }
         }
-        return new RebookOutcome(true, null, plan.originalArrival(), plan.origin().distanceKm(plan.destination()));
+        return new RebookOutcome(true, null);
+    }
+
+    /** Flights of the trip that still go keep their place in it; any other flight needs unsold seats. */
+    private SeatRule rebookingRule(RebookPlan plan) {
+        SeatRule protection = SeatRule.protection(settings.checkInCloses());
+        return (flight, cabin, seats, infants, now) ->
+                plan.kept().containsKey(flight) && flight.status() == FlightStatus.SCHEDULED
+                        ? OptionalInt.of(0) : protection.bucket(flight, cabin, seats, infants, now);
     }
 
     private RebookPlan plan(Booking booking, FlightInventory disrupted) {
@@ -1073,36 +1121,32 @@ public final class ReservationService {
         Instant earliest = from == 0 ? start.departure()
                 : booking.segments.get(from - 1).flight.flight().arrival().plus(start.origin().minimumConnection());
         Instant arriveBy = to + 1 < booking.segments.size() ? booking.segments.get(to + 1).flight.flight().departure() : null;
+        Map<FlightInventory, Segment> kept = booking.segments.subList(from, to + 1).stream()
+                .filter(later -> later.active && later.cabin == segment.cabin && later.flight.status() == FlightStatus.SCHEDULED)
+                .collect(Collectors.toMap(later -> later.flight, Function.identity()));
         return new RebookPlan(List.copyOf(booking.segments), from, to, start.origin(), end.destination(), earliest,
-                arriveBy, segment.cabin, end.arrival());
+                arriveBy, segment.cabin, kept);
     }
 
-    /** Swaps the planned part of the trip for the new flights: null if the booking changed, false if the seats went. */
-    private Boolean move(Booking booking, RebookPlan plan, List<FlightInventory> added, String reason,
+    /**
+     * Swaps the planned part of the trip for the new flights; false, and nothing changed, if the booking changed or
+     * the seats went since the search.
+     */
+    private boolean move(Booking booking, RebookPlan plan, SeatRule rule, List<FlightInventory> added, String reason,
                          List<FlightInventory> freed) {
-        if (!booking.segments.equals(plan.segments()) || !HOLDING.contains(booking.status)) {
-            return null;
+        Instant now = clock.instant();
+        if (!booking.segments.equals(plan.segments()) || !HOLDING.contains(booking.status)
+                || plan.kept().values().stream().anyMatch(segment -> !segment.active)
+                || added.stream().anyMatch(flight -> rule.bucket(flight, plan.cabin(), seatsOn(flight, booking.passengers),
+                        infantsOn(flight, booking.passengers), now).isEmpty())) {
+            return false;
         }
         List<Segment> replaced = List.copyOf(booking.segments.subList(plan.from(), plan.to() + 1));
-        Map<Segment, Map<String, String>> seatsBefore = new IdentityHashMap<>();
+        Map<FlightInventory, Map<String, String>> seatsBefore = new HashMap<>();
         for (Segment segment : replaced) {
             if (segment.active) {
-                seatsBefore.put(segment, Map.copyOf(segment.seats));
+                seatsBefore.put(segment.flight, Map.copyOf(segment.seats));
                 release(booking, segment);
-            }
-        }
-        Instant now = clock.instant();
-        SeatRule rule = SeatRule.protection(settings.checkInCloses());
-        for (FlightInventory flight : added) {
-            if (rule.bucket(flight, plan.cabin(), seatsOn(flight, booking.passengers), infantsOn(flight, booking.passengers), now).isEmpty()) {
-                seatsBefore.forEach((segment, seats) -> {
-                    sell(booking, segment);
-                    seats.forEach((passengerId, seat) -> {
-                        segment.flight.assignSeat(seat, holder(booking, passengerId));
-                        segment.seats.put(passengerId, seat);
-                    });
-                });
-                return false;
             }
         }
         Segment first = replaced.getFirst();
@@ -1130,15 +1174,28 @@ public final class ReservationService {
             Segment segment = Segment.rebooked(added.get(i), plan.cabin(), first.fareClass, first.refundable, fares, taxes,
                     booking.passengers);
             sell(booking, segment);
+            Segment kept = plan.kept().get(segment.flight);
+            if (kept != null) {
+                keepCheckIn(booking, kept, seatsBefore.get(kept.flight), segment);
+            }
             fresh.add(segment);
         }
         booking.segments.subList(plan.from(), plan.to() + 1).clear();
         booking.segments.addAll(plan.from(), fresh);
-        seatsBefore.keySet().stream().map(segment -> segment.flight)
+        seatsBefore.keySet().stream()
                 .filter(flight -> flight.status() == FlightStatus.SCHEDULED).forEach(freed::add);
         tell(booking, reason + ": you are now on " + fresh.stream().map(segment -> segment.flight.id())
                 .collect(Collectors.joining(" + ")));
         return true;
+    }
+
+    /** A flight that stays in a rerouted trip keeps its seats and check-in, so boarding passes stay good. */
+    private void keepCheckIn(Booking booking, Segment before, Map<String, String> seats, Segment after) {
+        seats.forEach((passengerId, seat) -> after.flight.assignSeat(seat, holder(booking, passengerId)));
+        after.seats.putAll(seats);
+        after.status = before.status;
+        after.checkInSequence = before.checkInSequence;
+        after.volunteer = before.volunteer;
     }
 
     /** Cancels what is left of a trip the airline cannot fly, refunding every unflown flight in full. */
@@ -1171,9 +1228,7 @@ public final class ReservationService {
         if (outcome == null) {
             return;
         }
-        if (outcome.refund().isPositive()) {
-            payments.refund("refund-" + booking.locator, outcome.refund());
-        }
+        refund("refund-" + booking.locator, outcome.refund());
         clearWaitlists(outcome.flights());
     }
 

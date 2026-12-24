@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class DispatchService {
 
+    private static final System.Logger LOG = System.getLogger(DispatchService.class.getName());
+
     /** Orders still without a partner, and available partners, around a point. Feeds surge pricing. */
     public record DemandSupply(int waitingOrders, int availablePartners) { }
 
@@ -43,7 +45,8 @@ public final class DispatchService {
     private final Map<String, DeliveryPartner> partners = new ConcurrentHashMap<>();
     private final Map<String, DispatchRequest> requests = new ConcurrentHashMap<>(); // not yet accepted
     private final Map<String, Offer> offers = new ConcurrentHashMap<>();             // order id -> open offer
-    private final Map<String, Set<String>> excluded = new ConcurrentHashMap<>();     // order id -> do not ask again
+    private final Map<String, Set<String>> excluded = new ConcurrentHashMap<>();     // order id -> do not ask again,
+                                                                                     // kept until the order is over
     private final AtomicLong partnerIds = new AtomicLong();
 
     public DispatchService(Clock clock, TravelEstimator travel, AssignmentStrategy strategy, List<Double> searchRadiiKm,
@@ -118,19 +121,17 @@ public final class DispatchService {
 
     // ---- orders ------------------------------------------------------------------------------------
 
-    /** Starts looking for a partner, skipping {@code excludedPartners}. Returns the first offer, if any. */
+    /** Starts looking for a partner, skipping {@code excludedPartners} and everyone who declined this order before. */
     public Optional<Offer> request(DispatchRequest request, Set<String> excludedPartners) {
-        Set<String> skip = ConcurrentHashMap.newKeySet();
-        skip.addAll(excludedPartners);
         Optional<Offer> offer;
         synchronized (request) { // published under its monitor: nobody can offer it before the exclusions are set
             if (requests.putIfAbsent(request.orderId(), request) != null) {
                 throw new FoodDeliveryException("Already looking for a partner for " + request.orderId());
             }
-            excluded.put(request.orderId(), skip);
+            excluded.computeIfAbsent(request.orderId(), id -> ConcurrentHashMap.newKeySet()).addAll(excludedPartners);
             offer = offerNext(request);
         }
-        offer.ifPresent(listener::onOffer);
+        offer.ifPresent(this::push);
         return offer;
     }
 
@@ -153,7 +154,6 @@ public final class DispatchService {
             }
             offers.remove(orderId);
             requests.remove(orderId);
-            excluded.remove(orderId);
         }
     }
 
@@ -167,7 +167,7 @@ public final class DispatchService {
             }
             next = passOn(request, offer);
         }
-        next.ifPresent(listener::onOffer);
+        next.ifPresent(this::push);
         dispatchWaiting(); // the partner who declined is free for other orders
     }
 
@@ -175,6 +175,7 @@ public final class DispatchService {
     public void cancel(String orderId) {
         DispatchRequest request = requests.get(orderId);
         if (request == null) {
+            excluded.remove(orderId);
             return;
         }
         synchronized (request) {
@@ -197,6 +198,7 @@ public final class DispatchService {
                 && partner.transition(state, PartnerState.availableSince(clock.instant()))) {
             if (delivered) {
                 partner.countDelivery();
+                excluded.remove(orderId);
             }
             dispatchWaiting();
         }
@@ -219,7 +221,7 @@ public final class DispatchService {
                 }
             }
         }
-        made.forEach(listener::onOffer);
+        made.forEach(this::push);
         dispatchWaiting();
         return expired;
     }
@@ -312,7 +314,16 @@ public final class DispatchService {
                 next = passOn(request, offer);
             }
         }
-        next.ifPresent(listener::onOffer);
+        next.ifPresent(this::push);
+    }
+
+    /** A push that fails is like one the partner never answers: the offer expires and moves on. */
+    private void push(Offer offer) {
+        try {
+            listener.onOffer(offer);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Could not push the offer for " + offer.orderId() + ": " + e);
+        }
     }
 
     /** Offers waiting orders, oldest first, to partners who are free now. */
@@ -329,6 +340,6 @@ public final class DispatchService {
                 }
             }
         }
-        made.forEach(listener::onOffer);
+        made.forEach(this::push);
     }
 }

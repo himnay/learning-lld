@@ -11,7 +11,6 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -152,17 +151,6 @@ public final class Library {
         synchronized (account) {
             return Optional.ofNullable(account.licenses.get(isbn)).map(Entry::view);
         }
-    }
-
-    public List<License> licenses(String customerId) {
-        Account account = account(customerId);
-        synchronized (account) {
-            return account.licenses.values().stream().map(Entry::view).sorted(Comparator.comparing(License::isbn)).toList();
-        }
-    }
-
-    public List<String> customers() {
-        return accounts.keySet().stream().sorted().toList();
     }
 
     public List<String> devices(String customerId) {

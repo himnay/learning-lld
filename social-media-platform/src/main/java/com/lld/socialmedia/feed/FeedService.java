@@ -114,7 +114,8 @@ public final class FeedService implements PostListener, GraphListener {
 
     /**
      * Drops the followee's entries now, to free the space they take. Only an optimisation: a fan-out still in flight
-     * may add an entry back, and the read-time follow check hides it.
+     * may add an entry back, and the read-time follow check hides it. If the follower has followed again and this event
+     * arrives late, the entries are put back.
      */
     @Override
     public void unfollowed(String follower, String followee) {
@@ -122,6 +123,9 @@ public final class FeedService implements PostListener, GraphListener {
             Post post = store.get(id);
             return post != null && post.author().equals(followee);
         });
+        if (graph.follows(follower, followee)) {
+            backfill(follower, followee);
+        }
     }
 
     /**

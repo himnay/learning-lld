@@ -13,14 +13,10 @@ import com.lld.otp.delivery.Message;
 import com.lld.otp.limit.Lockout;
 import com.lld.otp.limit.SlidingWindowLimiter;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,9 +32,9 @@ import java.util.random.RandomGenerator;
  * order: a person who asked twice may type the first code after the second arrived.
  *
  * <p><b>Codes are never stored.</b> Each is drawn uniformly by the random generator and kept only as
- * HMAC(pepper, challenge, purpose, payment details, code). Binding the challenge and purpose means a code sent to sign
- * in cannot confirm a password reset; binding the payment details means a code shown for "120.00 EUR to Lake Bakery"
- * cannot approve "1200.00 EUR to someone else".
+ * HMAC(pepper, challenge, purpose, payment details, code). {@link #verify} recomputes it from the purpose and payment
+ * details of the action being confirmed: a code sent to sign in cannot confirm a password reset, and a code shown for
+ * "120.00 EUR to Lake Bakery" cannot approve "1200.00 EUR to someone else".
  *
  * <p><b>Abuse.</b> Before anything is sent the request must pass, all or nothing: a lock on the address (after too
  * many wrong codes), sends per address per hour and per day, sends per network per hour, and for texts a budget per
@@ -68,7 +64,6 @@ public final class CodeService {
         final Destination to;
         final Purpose purpose;
         final String context;
-        final String contextHash;
         final boolean real;
         final Instant endsAt;
         final List<Issued> codes = new ArrayList<>();
@@ -81,7 +76,6 @@ public final class CodeService {
             this.to = to;
             this.purpose = purpose;
             this.context = context;
-            this.contextHash = hashContext(context);
             this.real = real;
             this.endsAt = endsAt;
         }
@@ -156,9 +150,9 @@ public final class CodeService {
                 }
             }
             refuseIfUnsendable(to);
+            boolean real = !request.purpose().needsAccount() || directory.knows(to.channel(), to.address());
             reserve(to, request.clientIp());
             Instant now = clock.instant();
-            boolean real = !request.purpose().needsAccount() || directory.knows(to.channel(), to.address());
             challenge = new Challenge(newId(), to, request.purpose(), context, real, now.plus(settings.lifetime()));
             synchronized (challenge) {
                 message = issue(challenge, now);
@@ -214,15 +208,16 @@ public final class CodeService {
         return view(challenge);
     }
 
-    public Verification verify(String challengeId, String code, String clientIp) {
-        return verify(challengeId, code, null, clientIp);
+    public Verification verify(String challengeId, Purpose purpose, String code, String clientIp) {
+        return verify(challengeId, purpose, null, code, clientIp);
     }
 
     /**
-     * Checks a code. {@code context} must repeat the payment details the code was sent for, if any. An unknown
-     * challenge reads like an expired one, and a decoy like a real one with a wrong code.
+     * Checks a code. {@code purpose} and {@code context} describe what the code is about to confirm, not what the
+     * challenge says: a code sent for something else is a wrong code. An unknown challenge reads like an expired one,
+     * and a decoy like a real one with a wrong code.
      */
-    public Verification verify(String challengeId, String code, String context, String clientIp) {
+    public Verification verify(String challengeId, Purpose purpose, String context, String code, String clientIp) {
         String digits = CodeFormat.digits(code, settings.digits());
         String network = Networks.of(clientIp);
         Duration networkWait = networkFailures.waitFor(network);
@@ -258,10 +253,9 @@ public final class CodeService {
             }
             List<Issued> live = challenge.codes.stream().filter(issued -> now.isBefore(issued.expiresAt())).toList();
             if (live.isEmpty()) {
-                challenge.status = Status.EXPIRED;
                 return Verification.expired(EXPIRED);
             }
-            byte[] candidate = hasher.hash(challenge.id, challenge.purpose.name(), hashContext(normalise(context)), digits);
+            byte[] candidate = hasher.hash(challenge.id, purpose.name(), normalise(context), digits);
             boolean match = false;
             for (Issued issued : live) {
                 match |= CodeHasher.same(issued.hash(), candidate);
@@ -355,7 +349,7 @@ public final class CodeService {
             return null;
         }
         String code = CodeFormat.pad(random.nextInt(Hotp.codes(settings.digits())), settings.digits());
-        challenge.codes.add(new Issued(hasher.hash(challenge.id, challenge.purpose.name(), challenge.contextHash, code),
+        challenge.codes.add(new Issued(hasher.hash(challenge.id, challenge.purpose.name(), challenge.context, code),
                 expires));
         String text = Templates.text(challenge.to.channel(), challenge.purpose, code, challenge.context, settings);
         return new Message(newId(), challenge.id, challenge.to.channel(), challenge.to.address(), text);
@@ -441,18 +435,6 @@ public final class CodeService {
 
     private static String normalise(String context) {
         return context == null ? "" : context.strip().replaceAll("\\s+", " ");
-    }
-
-    private static String hashContext(String context) {
-        if (context.isEmpty()) {
-            return "";
-        }
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(context.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
     }
 
     private ChallengeView view(Challenge challenge) {

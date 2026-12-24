@@ -48,16 +48,16 @@ public final class ChunkStore {
     }
 
     /** Stores the bytes under their hash unless already stored, and pins the chunk for the caller's upload. */
-    public synchronized ChunkHash storeAndPin(byte[] content) {
-        ChunkHash hash = ChunkHash.of(content);
-        Stored stored = chunks.get(hash);
-        if (stored == null) {
-            stored = new Stored(content.clone(), clock.instant());
-            chunks.put(hash, stored);
-            bytes += content.length;
+    public ChunkHash storeAndPin(byte[] content) {
+        byte[] copy = content.clone();
+        ChunkHash hash = ChunkHash.of(copy); // the slow part, so outside the monitor
+        synchronized (this) {
+            if (!pin(hash)) {
+                chunks.put(hash, new Stored(copy, clock.instant()));
+                bytes += copy.length;
+                pin(hash);
+            }
         }
-        stored.pins++;
-        stored.unusedSince = null;
         return hash;
     }
 

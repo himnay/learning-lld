@@ -35,13 +35,14 @@ public final class Bookstore {
     public final AlertService alerts;
 
     public Bookstore(Clock clock, ZoneId zone, PaymentGateway payments, Notifier notifier, RandomGenerator random) {
+        Notifier messages = Notifier.neverFailing(notifier);
         catalog = new CatalogService(clock);
         library = new Library(catalog, clock, new LinkSigner(random), random);
         recommendations = new RecommendationService(catalog, Duration.ofDays(7), clock.instant());
-        orders = new OrderService(catalog, library, payments, notifier, TaxPolicy.standard(), clock, zone);
+        orders = new OrderService(catalog, library, payments, messages, TaxPolicy.standard(), clock, zone);
         ratings = new RatingService(catalog, clock, orders::hasBought, 10);
         search = new SearchIndex(catalog, ratings, 4);
-        alerts = new AlertService(catalog, notifier);
+        alerts = new AlertService(catalog, messages);
         orders.addPurchaseListener(recommendations);
         orders.addStockListener(alerts);
         catalog.addListener(search);

@@ -14,6 +14,7 @@ import com.lld.chat.model.ReceiptStatus;
 import com.lld.chat.model.Role;
 import com.lld.chat.service.ChatException;
 import com.lld.chat.service.ChatService;
+import com.lld.chat.service.EventSink;
 import com.lld.chat.service.SyncResult;
 import com.lld.chat.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,7 @@ import java.util.concurrent.Executors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class ChatServiceTest {
 
@@ -372,11 +374,13 @@ class ChatServiceTest {
         // Given
         String phone = chat.registerDevice(alice, "phone");
         String laptop = chat.registerDevice(alice, "laptop");
-        chat.connect(alice, phone, event -> { });
-        chat.connect(alice, laptop, event -> { });
+        EventSink phoneSocket = event -> { };
+        EventSink laptopSocket = event -> { };
+        chat.connect(alice, phone, phoneSocket);
+        chat.connect(alice, laptop, laptopSocket);
 
         // When
-        chat.disconnect(alice, phone);
+        chat.disconnect(alice, phone, phoneSocket);
 
         // Then
         assertThat(chat.isOnline(alice)).isTrue();
@@ -384,11 +388,28 @@ class ChatServiceTest {
 
         // When
         clock.advance(Duration.ofMinutes(5));
-        chat.disconnect(alice, laptop);
+        chat.disconnect(alice, laptop, laptopSocket);
 
         // Then
         assertThat(chat.isOnline(alice)).isFalse();
         assertThat(chat.lastSeen(alice)).contains(clock.instant());
+    }
+
+    @Test
+    @DisplayName("Closing an old connection late does not cut off the new one")
+    void lateCloseOfAnOldConnectionKeepsTheNewOne() {
+        // Given
+        String phone = chat.registerDevice(alice, "phone");
+        EventSink onWifi = event -> { };
+        EventSink onMobileData = event -> { };
+        chat.connect(alice, phone, onWifi);
+        chat.connect(alice, phone, onMobileData);
+
+        // When
+        chat.disconnect(alice, phone, onWifi); // the server notices the dead wifi socket only now
+
+        // Then
+        assertThat(chat.isOnline(alice)).isTrue();
     }
 
     @Test
@@ -465,6 +486,30 @@ class ChatServiceTest {
     }
 
     @Test
+    @DisplayName("Deleting an edited message also scrubs the text of its edits")
+    void deletingAnEditedMessageAlsoScrubsItsEdits() {
+        // Given
+        String dm = chat.createDirectConversation(alice, bob);
+        ChatClient bobPhone = online(bob);
+        ChatClient bobTablet = online(bob); // sees the first version, then goes offline
+        Message message = chat.send(alice, dm, "m1", "see you at the door");
+        bobTablet.disconnect();
+        chat.edit(alice, dm, message.seq(), "the door code is 4321");
+        chat.edit(alice, dm, message.seq(), "ask me for the code");
+
+        // When / Then
+        assertThat(chat.eventsAfter(bob, dm, 0, 100)).noneMatch(event -> event.toString().contains("4321")); // edited away
+        assertThat(chat.delete(alice, dm, message.seq())).isTrue();
+        assertThat(chat.eventsAfter(bob, dm, 0, 100)).noneMatch(event -> event.toString().contains("the code"));
+
+        // When
+        bobTablet.connect();
+
+        // Then
+        assertThat(bobTablet.texts(dm)).isEqualTo(bobPhone.texts(dm)).containsExactly("<deleted>");
+    }
+
+    @Test
     @DisplayName("Group admins can delete any message while senders have a time limit")
     void groupAdminsCanDeleteAnyMessageWhileSendersHaveATimeLimit() {
         // Given
@@ -532,6 +577,25 @@ class ChatServiceTest {
 
         // Then
         assertThat(chat.sync(carol, newPhone, 100).events()).isEmpty(); // a new device does not replay old groups
+    }
+
+    @Test
+    @DisplayName("A member who is removed and added again starts at the new join")
+    void rejoiningMemberSkipsWhatHappenedWhileAway() {
+        // Given
+        String group = chat.createGroup(alice, "Closed", List.of(bob, carol), false);
+        ChatClient carolPhone = online(carol);
+        chat.send(alice, group, "m1", "kickoff");
+        chat.removeMember(alice, group, carol);
+        chat.send(alice, group, "m2", "while carol was away");
+
+        // When
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> chat.addMember(alice, group, carol));
+        chat.send(alice, group, "m3", "welcome back");
+
+        // Then
+        assertThat(carolPhone.texts(group)).containsExactly("kickoff", "welcome back");
+        assertThat(chat.unreadCount(carol, group)).isEqualTo(1); // not a message from the time away
     }
 
     @Test

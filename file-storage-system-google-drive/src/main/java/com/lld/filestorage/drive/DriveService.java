@@ -88,7 +88,7 @@ public final class DriveService {
         return write(() -> {
             String userId = "U" + userIds.incrementAndGet();
             quota.open(userId, quotaBytes);
-            Folder root = new Folder(nextNodeId(), "My Drive", null, userId, clock.instant());
+            Folder root = new Folder(nextNodeId(), "My Drive", null, userId);
             tree.add(root);
             User user = new User(userId, name, root.id());
             users.put(userId, user);
@@ -109,7 +109,7 @@ public final class DriveService {
         return write(() -> {
             Folder parent = folder(userId, parentId, Role.EDITOR);
             requireFree(parent, clean, null);
-            Folder folder = new Folder(nextNodeId(), clean, parent.id(), userId, clock.instant());
+            Folder folder = new Folder(nextNodeId(), clean, parent.id(), userId);
             tree.add(folder);
             record(folder, ChangeKind.ADDED, Set.of(), tree.audience(folder));
             return folder.id();
@@ -337,7 +337,7 @@ public final class DriveService {
             Node node = node(userId, nodeId, Role.EDITOR);
             requireNotRoot(node);
             requireFree(tree.folder(node.parentId()), clean, node);
-            node.rename(clean, clock.instant());
+            node.rename(clean);
             Set<String> audience = tree.audience(node);
             record(node, ChangeKind.RENAMED, audience, audience);
         });
@@ -360,7 +360,7 @@ public final class DriveService {
             }
             requireFree(target, node.name(), node);
             Set<String> before = tree.audience(node);
-            tree.reparent(node, target, clock.instant());
+            tree.reparent(node, target);
             record(node, ChangeKind.MOVED, before, tree.audience(node));
         });
     }
@@ -374,11 +374,10 @@ public final class DriveService {
             if (!quota.charge(userId, current.size())) {
                 throw storageFull("Your", userId, current.size());
             }
-            Instant now = clock.instant();
-            FileVersion first = new FileVersion(1, current.chunks(), current.size(), userId, now);
+            FileVersion first = new FileVersion(1, current.chunks(), current.size(), userId, clock.instant());
             reference(first);
             FileNode copy = new FileNode(nextNodeId(), tree.uniqueName(folder, "Copy of " + file.name()), folder.id(),
-                    userId, first, now);
+                    userId, first);
             tree.add(copy);
             record(copy, ChangeKind.ADDED, Set.of(), tree.audience(copy));
             return copy.id();
@@ -401,9 +400,10 @@ public final class DriveService {
             if (node instanceof Folder folder) {
                 sendOthersHome(folder, userId);
             }
-            Set<String> before = tree.audience(node);
+            Map<Node, Set<String>> before = new LinkedHashMap<>();
+            announcedWith(node).forEach(item -> before.put(item, tree.audience(item)));
             node.trash(clock.instant());
-            record(node, ChangeKind.TRASHED, before, Set.of());
+            before.forEach((item, audience) -> record(item, ChangeKind.TRASHED, audience, Set.of()));
         });
     }
 
@@ -418,14 +418,13 @@ public final class DriveService {
                 throw new StorageException("Item not found in your trash");
             }
             Folder parent = tree.folder(node.parentId());
-            Instant now = clock.instant();
             if (tree.isTrashed(parent) || tree.roleOf(userId, parent) == null) {
                 parent = tree.folder(user(userId).rootFolderId());
-                tree.reparent(node, parent, now);
+                tree.reparent(node, parent);
             }
-            node.rename(tree.uniqueName(parent, node.name()), now);
+            node.rename(tree.uniqueName(parent, node.name()));
             node.untrash();
-            record(node, ChangeKind.RESTORED, Set.of(), tree.audience(node));
+            announcedWith(node).forEach(item -> record(item, ChangeKind.RESTORED, Set.of(), tree.audience(item)));
         });
     }
 
@@ -483,8 +482,8 @@ public final class DriveService {
     }
 
     /**
-     * Removes a direct grant. Access inherited from a folder above stays until it is removed there. Editors can
-     * remove anyone's grant, and anyone can remove their own.
+     * Removes a direct grant, and with it any offer of ownership to that person. Access inherited from a folder above
+     * stays until it is removed there. Editors can remove anyone's grant, and anyone can remove their own.
      */
     public void unshare(String userId, String nodeId, String granteeId) {
         write(() -> {
@@ -761,12 +760,11 @@ public final class DriveService {
 
     private UploadResult commitNewFile(UploadSession session) {
         Folder folder = folder(session.userId(), session.folderId(), Role.EDITOR);
-        Instant now = clock.instant();
-        FileVersion first = new FileVersion(1, session.hashes(), session.size(), session.userId(), now);
+        FileVersion first = new FileVersion(1, session.hashes(), session.size(), session.userId(), clock.instant());
         String name = tree.uniqueName(folder, session.name());
         payFor(session, session.userId());
         reference(first);
-        FileNode file = new FileNode(nextNodeId(), name, folder.id(), session.userId(), first, now);
+        FileNode file = new FileNode(nextNodeId(), name, folder.id(), session.userId(), first);
         tree.add(file);
         record(file, ChangeKind.ADDED, Set.of(), tree.audience(file));
         return new UploadResult(file.id(), name, 1, Outcome.CREATED);
@@ -786,7 +784,7 @@ public final class DriveService {
             FileVersion first = new FileVersion(1, content, session.size(), session.userId(), now);
             payFor(session, file.ownerId());
             reference(first);
-            FileNode copy = new FileNode(nextNodeId(), name, folder.id(), file.ownerId(), first, now);
+            FileNode copy = new FileNode(nextNodeId(), name, folder.id(), file.ownerId(), first);
             file.grants().forEach(copy::grant); // whoever could open the file can open the copy beside it
             tree.add(copy);
             record(copy, ChangeKind.ADDED, Set.of(), tree.audience(copy));
@@ -812,7 +810,7 @@ public final class DriveService {
 
     private void addVersion(FileNode file, FileVersion version) {
         reference(version);
-        file.addVersion(version, version.createdAt());
+        file.addVersion(version);
         for (FileVersion old : file.pruneTo(settings.keepVersions())) {
             dereference(old);
             quota.credit(file.ownerId(), old.size());
@@ -828,9 +826,8 @@ public final class DriveService {
             if (!child.ownerId().equals(ownerId)) {
                 Folder home = tree.folder(user(child.ownerId()).rootFolderId());
                 Set<String> before = tree.audience(child);
-                Instant now = clock.instant();
-                child.rename(tree.uniqueName(home, child.name()), now);
-                tree.reparent(child, home, now);
+                child.rename(tree.uniqueName(home, child.name()));
+                tree.reparent(child, home);
                 record(child, ChangeKind.MOVED, before, tree.audience(child));
             } else if (child instanceof Folder inner) {
                 sendOthersHome(inner, ownerId);
@@ -838,16 +835,22 @@ public final class DriveService {
         }
     }
 
+    /**
+     * The items to journal when {@code node} goes to the trash or comes back: the node, and everything inside it with
+     * grants of its own, because those people may not know the folder above.
+     */
+    private List<Node> announcedWith(Node node) {
+        return tree.subtree(node).stream().filter(item -> item == node || !item.grants().isEmpty()).toList();
+    }
+
     private int purgeWhere(Predicate<Node> test) {
         List<Node> trashed = tree.all().stream().filter(node -> node.trashedAt() != null && test.test(node)).toList();
-        int purged = 0;
         for (Node node : trashed) {
             if (tree.node(node.id()) != null) { // not already deleted with a folder above it
                 purge(node);
-                purged++;
             }
         }
-        return purged;
+        return trashed.size();
     }
 
     /** Deletes a trashed item and everything inside it. Only its owner's items are inside: see moveToTrash. */

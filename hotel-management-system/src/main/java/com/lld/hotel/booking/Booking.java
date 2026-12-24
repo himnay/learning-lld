@@ -43,7 +43,7 @@ public final class Booking {
     private volatile String cardToken;
     private volatile String guaranteeId;
     private volatile Money guaranteeAmount = Money.ZERO;
-    private volatile int guaranteeKeys;
+    private int paymentAttempts;
     private volatile String prepaymentId;
     private volatile Cancellation cancellation;
     private volatile Receipt receipt;
@@ -169,16 +169,11 @@ public final class Booking {
         status = next;
     }
 
-    /** The key for the confirmation's card hold: fixed, so retrying a confirmation never holds twice. */
-    String firstGuaranteeKey() {
-        return id + "/guarantee-1";
-    }
-
-    /** A fresh key for a replacement hold after a change of dates. */
-    String nextGuaranteeKey() {
+    /** A new idempotency key for each attempt to charge or hold. Only a repeat of that very attempt reuses it. */
+    String nextPaymentKey() {
         requireLocked();
-        guaranteeKeys = Math.max(guaranteeKeys, 1) + 1;
-        return id + "/guarantee-" + guaranteeKeys;
+        paymentAttempts++;
+        return id + "/payment-" + paymentAttempts;
     }
 
     void guaranteedBy(String authorizationId, Money amount, String card) {

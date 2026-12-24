@@ -88,11 +88,6 @@ public record Cart(String id, Owner owner, CartStatus status, long version, Map<
             return this;
         }
 
-        public Draft unsave(String sku) {
-            saved.remove(sku);
-            return this;
-        }
-
         public Draft addCoupon(String code) {
             if (!coupons.contains(code)) {
                 coupons.add(code);

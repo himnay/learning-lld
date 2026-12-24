@@ -4,6 +4,7 @@ import com.lld.parkinglot.exception.ParkingFullException;
 import com.lld.parkinglot.exception.PaymentFailedException;
 import com.lld.parkinglot.exception.VehicleAlreadyParkedException;
 import com.lld.parkinglot.model.ParkingFloor;
+import com.lld.parkinglot.model.ParkingSpot;
 import com.lld.parkinglot.model.Receipt;
 import com.lld.parkinglot.model.SpotType;
 import com.lld.parkinglot.model.Ticket;
@@ -13,6 +14,8 @@ import com.lld.parkinglot.model.VehicleType;
 import com.lld.parkinglot.observer.DisplayBoard;
 import com.lld.parkinglot.payment.GatewayPaymentProcessor;
 import com.lld.parkinglot.payment.PaymentMode;
+import com.lld.parkinglot.payment.PaymentProcessor;
+import com.lld.parkinglot.payment.PaymentResult;
 import com.lld.parkinglot.service.ParkingLot;
 import com.lld.parkinglot.strategy.allocation.LeastOccupiedFloorStrategy;
 import com.lld.parkinglot.support.MutableClock;
@@ -27,10 +30,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -242,6 +247,127 @@ class ParkingLotTest {
         // Then
         assertThat(lot.park(new Vehicle("B", VehicleType.CAR)).spot().id()).isEqualTo("F0-C2");
         assertThat(board.freeSpots(0, SpotType.COMPACT)).isZero();
+    }
+
+    @Test
+    @DisplayName("After a card payment without an answer, paying in cash does not charge the driver twice")
+    void anUnansweredChargeIsNotTakenTwice() {
+        // Given: the provider takes the money, but its first answer is lost
+        AtomicInteger calls = new AtomicInteger();
+        PaymentProcessor flaky = new PaymentProcessor() {
+            @Override
+            public PaymentMode mode() {
+                return PaymentMode.CARD;
+            }
+
+            @Override
+            public PaymentResult pay(String idempotencyKey, BigDecimal amount) {
+                PaymentResult result = card.pay(idempotencyKey, amount);
+                if (calls.incrementAndGet() == 1) {
+                    throw new IllegalStateException("timeout");
+                }
+                return result;
+            }
+        };
+        ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 1)).paymentProcessor(flaky).build();
+        Ticket ticket = lot.park(new Vehicle("KA-01", VehicleType.CAR));
+        clock.advance(Duration.ofMinutes(55));
+        assertThatThrownBy(() -> lot.checkout(ticket.id(), PaymentMode.CARD)).hasMessage("timeout");
+        clock.advance(Duration.ofMinutes(10)); // a second hour has started meanwhile
+
+        // When
+        Receipt receipt = lot.checkout(ticket.id(), PaymentMode.CASH);
+
+        // Then: the receipt shows the charge that went through
+        assertThat(receipt.paymentMode()).isEqualTo(PaymentMode.CARD);
+        assertThat(receipt.amount()).isEqualByComparingTo("20.00");
+        assertThat(card.chargeCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("The board agrees with the floor after cars and maintenance crews raced for the same bays")
+    void theBoardNeverDrifts() throws Exception {
+        // Given
+        ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 3)).build();
+        DisplayBoard board = new DisplayBoard(lot.floors());
+        lot.addListener(board);
+
+        // When
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int car = 0; car < 8; car++) {
+                String plate = "CAR-" + car;
+                pool.submit(() -> {
+                    for (int i = 0; i < 2_000; i++) {
+                        try {
+                            lot.checkout(lot.park(new Vehicle(plate, VehicleType.CAR)).id(), PaymentMode.CASH);
+                        } catch (ParkingFullException e) {
+                            Thread.yield();
+                        }
+                    }
+                });
+            }
+            pool.submit(() -> {
+                for (int i = 0; i < 5_000; i++) {
+                    lot.markSpotOutOfService(0, "F0-C1");
+                    lot.returnSpotToService(0, "F0-C1");
+                }
+            });
+        }
+        Ticket last = lot.park(new Vehicle("LAST", VehicleType.CAR));
+
+        // Then
+        assertThat(last).isNotNull();
+        assertThat(board.freeSpots(0, SpotType.COMPACT)).isEqualTo(2);
+        assertThat(lot.floors().get(0).available(SpotType.COMPACT)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("A bay whose repair ends while its car leaves is free afterwards")
+    void aRepairThatEndsDuringAnExitFreesTheBay() throws Exception {
+        // Given
+        ParkingFloor floor = ParkingFloor.of(0, Map.of(SpotType.COMPACT, 1));
+        Vehicle car = new Vehicle("KA-01", VehicleType.CAR);
+
+        try (ExecutorService crew = Executors.newSingleThreadExecutor()) {
+            for (int i = 0; i < 50_000; i++) {
+                ParkingSpot bay = floor.claimNearest(SpotType.COMPACT, car).orElseThrow();
+                floor.markOutOfService(bay.id());
+
+                // When
+                Future<?> repaired = crew.submit(() -> floor.returnToService(bay.id()));
+                floor.release(bay, car);
+                repaired.get();
+
+                // Then
+                assertThat(floor.available(SpotType.COMPACT)).isEqualTo(1);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("One plate at many gates at once gets one ticket, and two exits at once charge it once")
+    void onePlateOneTicketOneCharge() throws Exception {
+        // Given
+        ParkingLot lot = lotWith(Map.of(SpotType.COMPACT, 20)).build();
+
+        // When
+        List<Ticket> tickets = new CopyOnWriteArrayList<>();
+        try (ExecutorService gates = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 20; i++) {
+                gates.submit(() -> tickets.add(lot.park(new Vehicle("KA-01", VehicleType.CAR))));
+            }
+        }
+        clock.advance(Duration.ofHours(1));
+        try (ExecutorService gates = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 20; i++) {
+                gates.submit(() -> lot.checkout(tickets.get(0).id(), PaymentMode.CARD));
+            }
+        }
+
+        // Then
+        assertThat(tickets).hasSize(1);
+        assertThat(card.chargeCount()).isEqualTo(1);
+        assertThat(lot.floors().get(0).totalAvailable()).isEqualTo(20);
     }
 
     @Test

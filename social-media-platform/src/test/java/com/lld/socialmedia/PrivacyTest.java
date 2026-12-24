@@ -154,4 +154,35 @@ class PrivacyTest {
         assertThatThrownBy(() -> t.p.posts.view("cal", post.id())).hasMessage("This post is unavailable");
         assertThat(t.latest("bob")).containsExactly("ann: Open letter");
     }
+
+    @Test
+    @DisplayName("An old mention no longer shows the post once its reader may not see it, not even its edited text")
+    void oldNotificationsFollowTheGraph() {
+        // Given
+        t.users("ann", "bob");
+        Post post = t.post("ann", "Lunch, @bob?");
+        List<String> whilePublic = t.inbox("bob");
+
+        // When
+        t.p.graph.setPrivate("ann", true);
+        t.p.posts.edit("ann", post.id(), "Lunch at my new address, @bob?");
+
+        // Then
+        assertThat(whilePublic).containsExactly("@ann mentioned you: \"Lunch, @bob?\"");
+        assertThat(t.inbox("bob")).isEmpty();
+        assertThat(t.p.notifications.unreadCount("bob")).isZero();
+    }
+
+    @Test
+    @DisplayName("Trying to edit or delete a hidden post does not say who wrote it")
+    void editAndDeleteDoNotNameAHiddenAuthor() {
+        // Given
+        t.users("ann", "eve");
+        t.p.graph.setPrivate("ann", true);
+        Post post = t.post("ann", "Family photos");
+
+        // When / Then
+        assertThatThrownBy(() -> t.p.posts.edit("eve", post.id(), "Mine now")).hasMessage("This post is unavailable");
+        assertThatThrownBy(() -> t.p.posts.delete("eve", post.id())).hasMessage("This post is unavailable");
+    }
 }

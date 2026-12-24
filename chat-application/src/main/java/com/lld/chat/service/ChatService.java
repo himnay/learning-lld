@@ -119,9 +119,11 @@ public final class ChatService {
         device(userId, deviceId).sink.set(Objects.requireNonNull(sink, "sink"));
     }
 
-    public void disconnect(String userId, String deviceId) {
-        device(userId, deviceId).sink.set(null);
-        recordLastSeenIfOffline(userId);
+    /** Ends this connection. If the device has already reconnected, the newer connection stays. */
+    public void disconnect(String userId, String deviceId, EventSink sink) {
+        if (device(userId, deviceId).sink.compareAndSet(sink, null)) {
+            recordLastSeenIfOffline(userId);
+        }
     }
 
     public boolean isOnline(String userId) {
@@ -650,9 +652,7 @@ public final class ChatService {
             } catch (RuntimeException e) {
                 // a dead socket: drop it; the device catches up from its cursor when it reconnects
                 LOG.log(System.Logger.Level.DEBUG, "Dropping connection of device " + deviceId + ": " + e);
-                if (device.sink.compareAndSet(sink, null)) {
-                    recordLastSeenIfOffline(userId);
-                }
+                disconnect(userId, deviceId, sink);
             }
         }
         return reached;

@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +38,13 @@ import java.util.function.Supplier;
 public final class CheckoutService {
 
     private record Claim(CheckoutRequest request, CompletableFuture<Order> result) {
+    }
+
+    /** A coupon another checkout used up between pricing and now. */
+    private static final class CouponRefused extends RuntimeException {
+        CouponRefused(String reason) {
+            super(reason);
+        }
     }
 
     private final Clock clock;
@@ -94,39 +100,36 @@ public final class CheckoutService {
 
         Customer customer = carts.customer(cart.owner().customerId());
         String orderId = "O" + orderIds.incrementAndGet();
-        boolean firstOrder = customer.claimFirstOrder(orderId);
-        List<Coupon> redeemed = new ArrayList<>();
-        Map<String, Integer> units = new LinkedHashMap<>();
-        priced.lines().forEach(line -> units.put(line.sku(), line.quantity()));
-        boolean stockTaken = false;
+        List<Runnable> undo = new ArrayList<>();
         try {
+            boolean firstOrder = customer.claimFirstOrder(orderId);
+            if (firstOrder) {
+                undo.add(() -> customer.releaseFirstOrder(orderId));
+            }
             for (String code : priced.appliedCoupons()) {
                 Coupon coupon = coupons.find(code).orElseThrow();
                 if (coupon.firstOrderOnly() && !firstOrder) {
-                    throw new PriceChangedException(code + " is only for your first order", carts.price(cart));
+                    throw new CouponRefused(code + " is only for your first order");
                 }
-                Optional<String> refusal = coupons.redeem(coupon, customer.id(), orderId);
-                if (refusal.isPresent()) {
-                    throw new PriceChangedException(refusal.get(), carts.price(cart));
-                }
-                redeemed.add(coupon);
+                coupons.redeem(coupon, customer.id(), orderId).ifPresent(reason -> {
+                    throw new CouponRefused(reason);
+                });
+                undo.add(() -> coupons.release(coupon, orderId));
             }
-            Optional<Catalog.Shortage> shortage = catalog.take(units);
-            if (shortage.isPresent()) {
-                throw new CartException("Please review your cart: " + shortage.get().notice());
-            }
-            stockTaken = true;
+            Map<String, Integer> units = new LinkedHashMap<>();
+            priced.lines().forEach(line -> units.put(line.sku(), line.quantity()));
+            catalog.take(units).ifPresent(shortage -> {
+                throw new CartException("Please review your cart: " + shortage.notice());
+            });
+            undo.add(() -> catalog.giveBack(units));
             Cart closed = cart.edit().status(CartStatus.CHECKED_OUT).commit(clock.instant());
             if (!store.replace(cart, closed)) {
                 throw new StaleCartException(carts.cart(cart.id()));
             }
         } catch (RuntimeException e) {
-            if (stockTaken) {
-                catalog.giveBack(units);
-            }
-            redeemed.forEach(coupon -> coupons.release(coupon, orderId));
-            if (firstOrder) {
-                customer.releaseFirstOrder(orderId);
+            undo.forEach(Runnable::run);
+            if (e instanceof CouponRefused) { // priced only now: before the undo, our own claims would count against us
+                throw new PriceChangedException(e.getMessage(), carts.price(cart));
             }
             throw e;
         }

@@ -6,6 +6,7 @@ import com.lld.bookstore.model.Money;
 import com.lld.bookstore.order.CartItem;
 import com.lld.bookstore.order.Order;
 import com.lld.bookstore.order.OrderLine;
+import com.lld.bookstore.order.PaymentUnavailableException;
 import com.lld.bookstore.rating.RatingService.ReviewOrder;
 import com.lld.bookstore.rating.ReviewView;
 import com.lld.bookstore.search.Facet;
@@ -55,7 +56,7 @@ class ConcurrencyTest {
     private static final List<String> WORDS = List.of("clockwork", "tide", "dragon", "", "glas", "history", "orchard cycle");
 
     @Test
-    @DisplayName("Eight threads shop, cancel, restock, ship, return, download, review, reprice and search at random while release day passes: every scrubber stays clean and the money adds up")
+    @DisplayName("Eight threads shop, cancel, restock, ship, return, download, review, reprice and search at random while release day passes and the card processor fails now and then: every scrubber stays clean and the money adds up")
     void randomShoppingKeepsTheBooksBalanced() throws Exception {
         // Given
         TestStore t = new TestStore();
@@ -158,6 +159,10 @@ class ConcurrencyTest {
                                 default -> {
                                     if (random.nextInt(4) == 0) {
                                         if (random.nextBoolean()) {
+                                            t.payments.failNext(1, random.nextBoolean());
+                                            t.payments.setRefundsDown(random.nextBoolean());
+                                            t.store.orders.retryRefunds();
+                                        } else if (random.nextBoolean()) {
                                             t.payments.decline("c11", "random decline");
                                         } else {
                                             t.payments.approve("c11");
@@ -168,7 +173,7 @@ class ConcurrencyTest {
                                     }
                                 }
                             }
-                        } catch (BookstoreException refused) {
+                        } catch (BookstoreException | PaymentUnavailableException refused) {
                             // A refusal (out of stock, already owned, shipped, ...) is a normal answer.
                         }
                     }
@@ -184,7 +189,10 @@ class ConcurrencyTest {
             failures.add(outcome.get(60, TimeUnit.SECONDS));
         }
         pool.shutdown();
+        t.payments.failNext(0, false);
+        t.payments.setRefundsDown(false);
         t.store.orders.releaseDue();
+        t.store.orders.retryRefunds();
         t.store.search.refresh();
 
         // Then

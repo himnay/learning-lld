@@ -1,6 +1,7 @@
 package com.lld.chat.service;
 
 import com.lld.chat.event.ConversationEvent;
+import com.lld.chat.event.MessageEdited;
 import com.lld.chat.event.MessagePosted;
 import com.lld.chat.model.ConversationType;
 import com.lld.chat.model.Message;
@@ -69,11 +70,20 @@ final class Conversation {
         return log.get((int) seq - 1) instanceof MessagePosted posted ? posted.message() : null;
     }
 
-    /** Rewrites the log entry so every later reader gets the current snapshot (edited text or tombstone). */
+    /**
+     * Rewrites every log entry that holds this message's text: the original and its earlier edits. Later
+     * readers get only the current version, or no text at all once the message is deleted.
+     */
     void replaceMessage(Message updated) {
-        int index = (int) updated.seq() - 1;
-        MessagePosted original = (MessagePosted) log.get(index);
-        log.set(index, new MessagePosted(id, original.seq(), original.at(), updated));
+        for (int i = (int) updated.seq() - 1; i < log.size(); i++) {
+            switch (log.get(i)) {
+                case MessagePosted posted when posted.seq() == updated.seq() ->
+                        log.set(i, new MessagePosted(id, posted.seq(), posted.at(), updated));
+                case MessageEdited edit when edit.targetSeq() == updated.seq() ->
+                        log.set(i, new MessageEdited(id, edit.seq(), edit.at(), edit.targetSeq(), updated.text(), edit.editedBy()));
+                default -> { }
+            }
+        }
     }
 
     Long seqForClientMessageId(String key) {
@@ -109,8 +119,9 @@ final class Conversation {
         return members.keySet().stream().filter(member -> !member.equals(userId)).findFirst().orElseThrow();
     }
 
+    /** Never before the join: someone who was removed and added again starts afresh. */
     long readUpTo(Membership member) {
-        return readUpTo.getOrDefault(member.userId, member.joinedSeq);
+        return Math.max(member.joinedSeq, readUpTo.getOrDefault(member.userId, 0L));
     }
 
     void setReadUpTo(String userId, long seq) {
@@ -118,7 +129,7 @@ final class Conversation {
     }
 
     long deliveredUpTo(Membership member) {
-        return deliveredUpTo.getOrDefault(member.userId, member.joinedSeq);
+        return Math.max(member.joinedSeq, deliveredUpTo.getOrDefault(member.userId, 0L));
     }
 
     void setDeliveredUpTo(String userId, long seq) {

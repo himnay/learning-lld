@@ -13,6 +13,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Chooses a provider per channel: primary first, then backups, skipping any whose circuit is open.
@@ -46,10 +47,11 @@ public final class ChannelRouter {
         return this;
     }
 
-    public Routed send(Delivery delivery) {
+    /** Empty if every provider is cut off by its circuit breaker, so that nobody was called. */
+    public Optional<Routed> send(Delivery delivery) {
         List<Route> candidates = routes.getOrDefault(delivery.channel(), List.of());
         if (candidates.isEmpty()) {
-            return new Routed(null, new SendResult.PermanentFailure("No provider for " + delivery.channel(), false));
+            return Optional.of(new Routed(null, new SendResult.PermanentFailure("No provider for " + delivery.channel(), false)));
         }
         Routed lastFailure = null;
         for (Route route : candidates) {
@@ -68,10 +70,9 @@ public final class ChannelRouter {
                 continue;
             }
             route.breaker().onSuccess(); // a permanent failure is a bad address, not a sick provider
-            return new Routed(route.provider().name(), result);
+            return Optional.of(new Routed(route.provider().name(), result));
         }
-        return lastFailure != null ? lastFailure : new Routed(null,
-                new SendResult.TransientFailure("All " + delivery.channel() + " providers unavailable (circuits open)"));
+        return Optional.ofNullable(lastFailure);
     }
 
     public CircuitBreaker.State breakerState(String providerName) {

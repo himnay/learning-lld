@@ -4,8 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentSkipListMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.TreeMap;
 
 /**
  * An append-only journal of changes with increasing sequence numbers. A device keeps the last sequence it has
@@ -14,13 +13,11 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class ChangeLog {
 
-    private final ConcurrentSkipListMap<Long, Change> changes = new ConcurrentSkipListMap<>();
-    private final AtomicLong sequence = new AtomicLong();
+    private final TreeMap<Long, Change> changes = new TreeMap<>();
 
-    public Change append(String nodeId, ChangeKind kind, Instant at, Set<String> before, Set<String> after) {
-        Change change = new Change(sequence.incrementAndGet(), nodeId, kind, at, before, after);
+    public void append(String nodeId, ChangeKind kind, Instant at, Set<String> before, Set<String> after) {
+        Change change = new Change(latest() + 1, nodeId, kind, at, before, after);
         changes.put(change.sequence(), change);
-        return change;
     }
 
     public ChangePage since(String userId, long cursor, int limit) {
@@ -43,6 +40,6 @@ public final class ChangeLog {
     }
 
     public long latest() {
-        return sequence.get();
+        return changes.isEmpty() ? 0 : changes.lastKey();
     }
 }

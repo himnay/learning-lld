@@ -138,15 +138,15 @@ public final class FlightInventory {
 
     /**
      * Puts another aircraft on the flight: capacities and overbooking limits follow it, and holders of seats that no
-     * longer exist, or are now in another cabin, lose them. Returns the lost seats and their holders.
+     * longer exist, or are now in another cabin or a new exit row, lose them. Returns the lost seats and their holders.
      */
     public Map<String, String> changeAircraft(AircraftType replacement) {
         guard();
         Map<String, String> lost = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : List.copyOf(seatHolders.entrySet())) {
-            Optional<Seat> before = aircraft.seat(entry.getKey());
+            Seat before = aircraft.seat(entry.getKey()).orElseThrow();
             Optional<Seat> after = replacement.seat(entry.getKey());
-            if (after.isEmpty() || before.isEmpty() || after.get().cabin() != before.get().cabin()) {
+            if (after.isEmpty() || after.get().cabin() != before.cabin() || (after.get().exitRow() && !before.exitRow())) {
                 lost.put(entry.getKey(), entry.getValue());
                 seatHolders.remove(entry.getKey());
             }
