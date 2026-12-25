@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> PENDING_PAYMENT : holdSeats
+    PENDING_PAYMENT --> PAYMENT_IN_PROGRESS : confirm
+    PAYMENT_IN_PROGRESS --> CONFIRMED : paid, seats sold
+    PAYMENT_IN_PROGRESS --> PENDING_PAYMENT : declined, or no answer
+    PAYMENT_IN_PROGRESS --> CANCELLED : seats were lost
+    PAYMENT_IN_PROGRESS --> EXPIRED : hold was already over
+    PENDING_PAYMENT --> CANCELLED : cancel
+    PENDING_PAYMENT --> EXPIRED : eight minutes are over
+    CONFIRMED --> CANCELLED : cancel

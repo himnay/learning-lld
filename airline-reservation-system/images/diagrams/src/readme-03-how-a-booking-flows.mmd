@@ -1,0 +1,21 @@
+sequenceDiagram
+    actor T as Traveller
+    participant R as ReservationService
+    participant A as Flight 201
+    participant B as Flight 202
+    participant P as PaymentGateway
+    T->>R: book(key, 201 and 202, accepts 170.00)
+    R->>A: lock
+    R->>B: lock
+    R->>A: cheapest class with room?
+    R->>B: cheapest class with room?
+    Note over R: both have room, the price is not higher
+    R->>A: sell
+    R->>B: sell
+    Note over A,B: unlock both
+    R-->>T: HELD for 20 minutes
+    T->>R: pay(locator)
+    Note over R: PAYMENT_PENDING, no lock held
+    R->>P: charge("pay-ABC234-1", 170.00)
+    P-->>R: approved
+    R-->>T: TICKETED, one ticket number each

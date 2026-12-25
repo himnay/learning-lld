@@ -1,0 +1,55 @@
+classDiagram
+    direction LR
+    class HotelService {
+        +search(stay, guests, roomsWanted) List~Offer~
+        +hold(request) Booking
+        +confirm(bookingId, cardToken) Booking
+        +cancel(bookingId) Cancellation
+        +checkIn(bookingId) CheckInResult
+        +checkOut(bookingId) Receipt
+        +runNightAudit() AuditReport
+    }
+    class Booking {
+        lock
+        status
+        quote
+        roomNumber
+    }
+    class Folio {
+        +balance() Money
+        +entries() List~Entry~
+    }
+    class RoomInventory {
+        lock
+        sold
+        outOfOrder
+        +tryReserve(stay) boolean
+        +release(stay)
+        +move(from, to) boolean
+    }
+    class Room {
+        state
+        +occupy(bookingId) boolean
+        +vacate(bookingId) boolean
+    }
+    class PricingEngine {
+        +price(type, stay, plan, occupancy) Quote
+    }
+    class PricingRule {
+        <<interface>>
+        +apply(night, rate) Money
+    }
+    class PaymentGateway {
+        <<interface>>
+        +authorize(idempotencyKey, cardToken, amount) String
+        +capture(authorizationId, amount)
+        +charge(idempotencyKey, cardToken, amount) String
+        +refund(idempotencyKey, paymentId, amount)
+    }
+    HotelService "1" o-- "*" Booking
+    Booking "1" *-- "1" Folio
+    HotelService "1" o-- "*" RoomInventory
+    HotelService "1" o-- "*" Room
+    HotelService --> PricingEngine
+    PricingEngine --> PricingRule
+    HotelService --> PaymentGateway

@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> MOVING : a stop above or below
+    IDLE --> DOORS_OPEN : call at this floor
+    MOVING --> DOORS_OPEN : reached a stop
+    DOORS_OPEN --> IDLE : door time is over
+    IDLE --> MAINTENANCE : takeOutOfService
+    MOVING --> MAINTENANCE : takeOutOfService
+    DOORS_OPEN --> MAINTENANCE : takeOutOfService
+    MAINTENANCE --> IDLE : returnToService

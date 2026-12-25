@@ -43,46 +43,7 @@ Order matters only inside one conversation. Nobody compares the order of message
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class ChatService {
-        +send(senderId, conversationId, clientMessageId, text) Message
-        +edit(userId, conversationId, seq, newText) Message
-        +delete(userId, conversationId, seq) boolean
-        +sync(userId, deviceId, limit) SyncResult
-        +ack(userId, deviceId, conversationId, upToSeq)
-        +markRead(userId, conversationId, upToSeq)
-    }
-    class Conversation {
-        ReentrantLock lock
-        -List~ConversationEvent~ log
-        -Map readUpTo
-        -Map deliveredUpTo
-    }
-    class Membership {
-        Role role
-        long visibleFromSeq
-        long leftSeq
-    }
-    class Device {
-        Map cursors
-        AtomicReference~EventSink~ sink
-    }
-    class ConversationEvent {
-        <<sealed>>
-        seq() long
-    }
-    class EventSink {
-        <<interface>>
-        +push(event)
-    }
-    ChatService *-- Conversation
-    ChatService *-- Device
-    Conversation *-- Membership
-    Conversation *-- ConversationEvent
-    Device --> EventSink
-    EventSink <|.. ChatClient
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="830" alt="The main objects">
 
 - `Conversation` holds the **log**, its members and its lock. A log entry is a `ConversationEvent`: `MessagePosted`, `MessageEdited`, `MessageDeleted`, `MemberJoined` or `MemberLeft`. Its place in the log is its sequence number, `seq`.
 - `Membership` says which part of the log a person may read: from `visibleFromSeq` to the moment they left.
@@ -120,28 +81,7 @@ Each member has two watermarks per conversation: delivered up to, and read up to
 
 Alice writes to Bob, who has a phone and a laptop.
 
-```mermaid
-sequenceDiagram
-    participant A as Alice's phone
-    participant S as ChatService
-    participant C as Conversation
-    participant P as Bob's phone
-    participant L as Bob's laptop
-    A->>S: send(clientMessageId "a-17", "Hi")
-    rect rgb(238, 242, 255)
-        Note over S,C: under the conversation lock
-        S->>C: member? id seen? blocked?
-        S->>C: append MessagePosted as seq 42
-    end
-    S->>P: push MessagePosted 42
-    P->>S: ack 42
-    S->>A: DeliveryReceipt up to 42
-    S->>L: push MessagePosted 42
-    S-->>A: Message with seq 42
-    P->>S: markRead 42
-    S->>A: ReadReceipt up to 42
-    S->>L: ReadReceipt up to 42
-```
+<img src="images/diagrams/readme-02-how-a-message-flows.jpg" width="1000" alt="How a message flows">
 
 - Alice's own devices get the pushed message as well; the diagram leaves that out.
 - The laptop gets the read receipt too, so its unread badge disappears.

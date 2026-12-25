@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> PENDING : send
+    PENDING --> VERIFIED : right code
+    PENDING --> FAILED : fifth wrong code
+    PENDING --> EXPIRED : 15 min over, or replaced

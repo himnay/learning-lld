@@ -1,0 +1,18 @@
+sequenceDiagram
+    actor M as Member
+    participant S as SplitwiseService
+    participant G as GroupLedger
+    participant P as SplitStrategy
+    participant B as BalanceSheet
+    M->>S: addExpense(request with key)
+    S->>G: lock
+    S->>G: was this key used before?
+    G-->>S: no
+    S->>P: split(100.00, three people)
+    P-->>S: 33.34, 33.33, 33.33
+    Note over S: payer and participants are members?
+    S->>G: append(expense, key, request)
+    G->>B: apply(expense)
+    S->>G: unlock
+    Note over S: now tell the listeners
+    S-->>M: expense

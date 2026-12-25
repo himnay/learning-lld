@@ -46,63 +46,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class FoodDeliveryService {
-        +search(at, cuisine) List~RestaurantResult~
-        +checkout(customerId, dropoff, couponCode, tip) Quote
-        +placeOrder(customerId, quoteId, idempotencyKey) Order
-        +acceptOrder(restaurantId, orderId, prepTime)
-        +acceptOffer(partnerId, orderId)
-        +deliver(partnerId, orderId)
-        +cancel(customerId, orderId, acceptedFee) Money
-        +processTimeouts()
-    }
-    class Quote {
-        <<record>>
-        lines
-        price
-        expiresAt
-    }
-    class Order {
-        lock
-        status
-        partnerId
-        charged
-        +moveTo(next, at, by, note)
-    }
-    class RestaurantCatalog {
-        +search(at, cuisine, now, travel) List~RestaurantResult~
-    }
-    class DispatchService {
-        +request(request, excludedPartners) Optional~Offer~
-        +accept(partnerId, orderId)
-        +decline(partnerId, orderId)
-        +expireOffers() int
-    }
-    class DeliveryPartner {
-        state
-    }
-    class AssignmentStrategy {
-        <<interface>>
-        +rank(request, candidates, now) List~Candidate~
-    }
-    class PaymentGateway {
-        <<interface>>
-        +authorize(idempotencyKey, customerId, amount) Authorization
-        +capture(authorizationId, amount)
-        +voidAuthorization(authorizationId)
-        +refund(idempotencyKey, authorizationId, amount)
-    }
-    FoodDeliveryService ..> Quote
-    FoodDeliveryService "1" o-- "*" Order
-    FoodDeliveryService --> RestaurantCatalog
-    FoodDeliveryService --> DispatchService
-    FoodDeliveryService --> PaymentGateway
-    DispatchService "1" o-- "*" DeliveryPartner
-    DispatchService --> AssignmentStrategy
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `FoodDeliveryService` is the one entry point for the apps of customers, restaurants and partners.
 - `Quote` is the fixed price: the dishes with their prices, the fees, the discount and the time it expires.
@@ -148,22 +92,7 @@ Refunds for missing dishes work the same way. Each one has its own key, which st
 
 ### Every status change is checked in one place
 
-```mermaid
-stateDiagram-v2
-    [*] --> PLACED : placeOrder
-    PLACED --> ACCEPTED : restaurant accepts
-    PLACED --> REJECTED : restaurant rejects or stays silent
-    PLACED --> CANCELLED : free
-    ACCEPTED --> READY : food is ready
-    ACCEPTED --> REJECTED : kitchen can't make it
-    ACCEPTED --> CANCELLED : half of the food
-    READY --> PICKED_UP : assigned partner
-    READY --> CANCELLED : all of the food
-    PICKED_UP --> DELIVERED
-    DELIVERED --> [*]
-    REJECTED --> [*]
-    CANCELLED --> [*]
-```
+<img src="images/diagrams/readme-02-every-status-change-is-checked-in-one-place.jpg" width="739" alt="Every status change is checked in one place">
 
 `OrderStatus` holds this table, and `Order.moveTo` refuses everything else. Nobody can deliver food that was never picked up.
 
@@ -178,29 +107,7 @@ To find partners nearby, `GridIndex` cuts the map into cells of about 1 km. A se
 <a id="4-how-an-order-flows"></a>
 ## 4. <a name="h-04-how-an-order-flows"><img src="images/icons/heading/README/04-how-an-order-flows.svg" height="36" align="middle" alt="How an order flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor C as Customer
-    participant S as FoodDeliveryService
-    participant P as PaymentGateway
-    participant D as DispatchService
-    actor R as Partner
-    C->>S: checkout(dropoff)
-    S-->>C: Quote q7: 25.58, valid 5 minutes
-    C->>S: placeOrder(q7, "tap-1")
-    Note over S: use up the quote, reserve dishes, count the coupon
-    S->>P: authorize("q7", 25.58)
-    P-->>S: approved
-    S-->>C: order PLACED
-    Note over S: the restaurant calls acceptOrder: ACCEPTED
-    S->>D: request(pickup, food ready at)
-    D->>R: offer, 30 seconds
-    R->>S: acceptOffer
-    Note over S: markReady: READY, then pickUp: PICKED_UP
-    R->>S: deliver
-    Note over S: DELIVERED, 25.58 owed
-    S->>P: capture(25.58)
-```
+<img src="images/diagrams/readme-03-how-an-order-flows.jpg" width="1000" alt="How an order flows">
 
 If something fails during `placeOrder`, such as a sold-out dish or a declined card, the dishes, the coupon and the quote are given back. The customer can try again with the same quote until it expires.
 

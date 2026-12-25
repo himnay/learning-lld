@@ -49,64 +49,7 @@ The fine, the grace period and the days on the hold shelf are settings.
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class LibraryService {
-        +search(query) List~Book~
-        +checkout(memberId, barcode) Loan
-        +returnItem(barcode) ReturnReceipt
-        +renew(memberId, loanId) Loan
-        +reserve(memberId, isbn) Reservation
-        +processExpiredHolds() int
-    }
-    class Catalog {
-        +add(book)
-        +search(query) List~Book~
-    }
-    class Book {
-        <<record>>
-        isbn
-        title
-        authors
-        referenceOnly
-    }
-    class BookItem {
-        barcode
-        isbn
-        status
-    }
-    class Member {
-        tier
-        status
-        activeLoans
-        fineBalance
-        +tryAcquireLoanSlot() boolean
-    }
-    class Loan {
-        dueOn
-        renewals
-        status
-    }
-    class Reservation {
-        status
-        heldBarcode
-        holdExpiresOn
-    }
-    class FinePolicy {
-        <<interface>>
-        +fineFor(dueOn, returnedOn) BigDecimal
-    }
-    LibraryService --> Catalog
-    LibraryService --> FinePolicy
-    Catalog "1" o-- "*" Book
-    LibraryService "1" o-- "*" BookItem
-    LibraryService "1" o-- "*" Member
-    LibraryService "1" o-- "*" Loan
-    LibraryService "1" o-- "*" Reservation
-    BookItem "*" --> "1" Book : isbn
-    Loan "*" --> "1" BookItem : barcode
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `LibraryService` is the desk. It keeps the locks and the queues.
 - `Book` is the title: ISBN, authors, subject. `BookItem` is one copy with its own barcode and status.
@@ -124,19 +67,7 @@ It is tempting to give a `Book` a counter: three copies, two out. But then nobod
 
 A copy is always in one of four states:
 
-```mermaid
-stateDiagram-v2
-    [*] --> AVAILABLE : addCopy
-    AVAILABLE --> ON_LOAN : checkout
-    ON_LOAN --> AVAILABLE : returned, nobody waits
-    ON_LOAN --> ON_HOLD : returned, someone waits
-    ON_HOLD --> ON_LOAN : checkout by that member
-    ON_HOLD --> AVAILABLE : not collected, nobody else waits
-    AVAILABLE --> LOST : reportLost
-    ON_LOAN --> LOST : reportLost
-    ON_HOLD --> LOST : reportLost
-    LOST --> AVAILABLE : markFound
-```
+<img src="images/diagrams/readme-02-the-title-and-the-copy-are-different-things.jpg" width="892" alt="The title and the copy are different things">
 
 A new copy, or one that was lost and found, also goes to `ON_HOLD` if someone is waiting.
 
@@ -157,26 +88,7 @@ One rule doesn't fit into it. The limit of three books counts across titles, and
 
 Asha has the only copy of a book. Bilal and Chen are waiting for it:
 
-```mermaid
-sequenceDiagram
-    actor A as Asha
-    actor B as Bilal
-    participant L as LibraryService
-    participant Q as queue of the title
-    participant N as LibraryEventListener
-    B->>L: reserve(Bilal, isbn)
-    L->>Q: Bilal joins, Chen joins later
-    A->>L: returnItem("EJ-1")
-    Note over L: lock the title
-    L->>L: close the loan, add the fine
-    L->>Q: who is first?
-    Q-->>L: Bilal
-    Note over L: EJ-1 is ON_HOLD for Bilal, 3 days
-    Note over L: unlock the title
-    L->>N: onHoldReady(Bilal's reservation)
-    B->>L: checkout(Bilal, "EJ-1")
-    Note over L: hold FULFILLED, EJ-1 is ON_LOAN
-```
+<img src="images/diagrams/readme-03-how-a-returned-copy-finds-its-next-reader.jpg" width="1000" alt="How a returned copy finds its next reader">
 
 If Bilal doesn't come, `processExpiredHolds` runs once a day and gives the copy to Chen in the same way.
 

@@ -40,49 +40,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class RideService {
-        +quote(riderId, pickup, dropoff, type) Quote
-        +requestRide(request) Ride
-        +acceptOffer(driverId, rideId) Ride
-        +completeTrip(driverId, rideId) Receipt
-        +cancelRide(riderId, rideId) Cancellation
-        +processTimeouts()
-    }
-    class Ride {
-        status
-        quote
-        pendingOffer
-        receipt
-    }
-    class Driver {
-        -AtomicReference~State~ state
-        +reserve(rideId) boolean
-        +accept(rideId) boolean
-        +release(rideId) boolean
-    }
-    class DriverMatcher {
-        +candidates(pickup, type, radiusKm, excluded, now) List~Candidate~
-    }
-    class DriverIndex {
-        +update(driverId, point)
-        +near(point, radiusKm) Set~String~
-    }
-    class PaymentGateway {
-        <<interface>>
-        +authorize(key, card, amount) String
-        +capture(authorizationId, amount)
-        +voidAuthorization(authorizationId)
-        +charge(key, card, amount) String
-    }
-    RideService *-- Ride
-    RideService *-- Driver
-    RideService --> DriverMatcher
-    RideService --> PaymentGateway
-    DriverMatcher --> DriverIndex
-    Ride --> Driver
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `RideService` is the only object the apps and the timer talk to.
 - `Ride` is one ride from request to end. It holds its `Quote`, the open `Offer` and later the `Receipt`.
@@ -107,19 +65,7 @@ The app could send the ride to five drivers and take the first answer. That's fa
 
 ### A ride is a state machine
 
-```mermaid
-stateDiagram-v2
-    [*] --> MATCHING : requestRide
-    MATCHING --> ACCEPTED : acceptOffer
-    ACCEPTED --> ARRIVED : driverArrived
-    ARRIVED --> IN_PROGRESS : startTrip with the PIN
-    IN_PROGRESS --> COMPLETED : completeTrip
-    ACCEPTED --> MATCHING : driver gone
-    ARRIVED --> MATCHING : driver gone
-    MATCHING --> UNMATCHED : 3 minutes, no driver
-    COMPLETED --> [*]
-    UNMATCHED --> [*]
-```
+<img src="images/diagrams/readme-02-a-ride-is-a-state-machine.jpg" width="669" alt="A ride is a state machine">
 
 "Driver gone" means that the driver cancelled, or that the phone went silent on the way. The rider keeps the price and the search starts again. From `MATCHING`, `ACCEPTED` and `ARRIVED` a ride can also become `CANCELLED`. The allowed moves are listed in one place, `RideStatus.canMoveTo`. Everything else is refused, for example starting a trip nobody accepted.
 
@@ -132,29 +78,7 @@ What if the payment provider doesn't answer at that moment? A ride must not hang
 <a id="4-how-a-ride-flows"></a>
 ## 4. <a name="h-04-how-a-ride-flows"><img src="images/icons/heading/README/04-how-a-ride-flows.svg" height="36" align="middle" alt="How a ride flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor R as Rider
-    participant S as RideService
-    participant P as PaymentGateway
-    actor A as Driver Ayo
-    actor B as Driver Bea
-    R->>S: requestRide(quote Q1, 11.40)
-    S->>P: authorize(11.40)
-    Note over S: reserve Ayo, 15 seconds
-    S->>A: new ride?
-    A->>S: declineOffer
-    S->>B: new ride?
-    B->>S: acceptOffer
-    S-->>R: Bea is on the way, your PIN is 4236
-    B->>S: driverArrived
-    B->>S: startTrip(4236)
-    Note over S: GPS points add up the distance
-    B->>S: completeTrip
-    Note over S: ended where quoted: 11.40
-    S->>P: capture(11.40)
-    S-->>B: receipt, you earn 7.80
-```
+<img src="images/diagrams/readme-03-how-a-ride-flows.jpg" width="1000" alt="How a ride flows">
 
 The 11.40 is 6 km and 12 minutes: 2.00 base + 6.00 for the distance + 2.40 for the time + 1.00 booking fee. The driver gets 75% of everything except the booking fee.
 

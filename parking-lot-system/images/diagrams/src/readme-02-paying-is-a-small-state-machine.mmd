@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> ACTIVE : park
+    ACTIVE --> PROCESSING : checkout
+    PROCESSING --> PAID : payment accepted
+    PROCESSING --> ACTIVE : declined, or no answer
+    PAID --> [*]

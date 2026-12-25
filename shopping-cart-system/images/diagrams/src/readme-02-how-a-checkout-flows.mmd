@@ -1,0 +1,16 @@
+sequenceDiagram
+    actor S as Shopper
+    participant K as CheckoutService
+    participant C as CartService
+    participant B as CouponBook
+    participant G as Catalog
+    S->>K: checkout(cart C1, version 4, total 24.20)
+    K->>C: price(C1)
+    C-->>K: version 4, total 24.20
+    Note over K: same as the shopper saw
+    K->>B: redeem(LIMITED)
+    B-->>K: counted
+    K->>G: take(2 mugs)
+    G-->>K: taken
+    Note over K: close C1, only if still version 4
+    K-->>S: order O1001

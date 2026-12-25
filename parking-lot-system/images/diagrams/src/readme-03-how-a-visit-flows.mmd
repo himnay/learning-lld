@@ -1,0 +1,18 @@
+sequenceDiagram
+    actor D as Driver
+    participant L as ParkingLot
+    participant F as ParkingFloor
+    participant P as PaymentProcessor
+    D->>L: park(KA-01, CAR)
+    L->>F: claimNearest(COMPACT, KA-01)
+    F-->>L: bay F0-C1, off the free list
+    Note over L: register the plate
+    L-->>D: ticket T-1
+    Note over D,L: 2 hours 30 minutes later
+    D->>L: checkout(T-1, CARD)
+    Note over L: T-1 is PROCESSING, 3 hours cost 60.00
+    L->>P: pay(T-1, 60.00)
+    P-->>L: accepted
+    Note over L: T-1 is PAID
+    L->>F: release(F0-C1)
+    L-->>D: receipt, barrier opens

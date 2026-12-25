@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> PLACED : placeOrder
+    PLACED --> ACCEPTED : restaurant accepts
+    PLACED --> REJECTED : restaurant rejects or stays silent
+    PLACED --> CANCELLED : free
+    ACCEPTED --> READY : food is ready
+    ACCEPTED --> REJECTED : kitchen can't make it
+    ACCEPTED --> CANCELLED : half of the food
+    READY --> PICKED_UP : assigned partner
+    READY --> CANCELLED : all of the food
+    PICKED_UP --> DELIVERED
+    DELIVERED --> [*]
+    REJECTED --> [*]
+    CANCELLED --> [*]

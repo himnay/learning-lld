@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant C as Order service
+    participant S as NotificationService
+    participant Q as DeliveryQueue
+    participant W as Dispatcher
+    participant R as ChannelRouter
+    participant P as Providers
+    C->>S: send(request, key "order-42")
+    S->>S: check, fill in the text
+    S->>Q: offer(delivery)
+    S-->>C: notification, QUEUED
+    W->>Q: poll(now)
+    Q-->>W: delivery
+    Note over W: claim it, check wishes,<br/>address, night and limit
+    W->>R: send(delivery)
+    R->>P: main provider: send
+    P-->>R: timeout
+    R->>P: backup provider: send
+    P-->>R: accepted
+    R-->>W: Sent
+    Note over W: status is SENT

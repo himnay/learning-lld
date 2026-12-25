@@ -1,0 +1,51 @@
+classDiagram
+    class CodeService {
+        +send(request) ChallengeView
+        +resend(challengeId, clientIp) ChallengeView
+        +verify(challengeId, purpose, context, code, clientIp) Verification
+    }
+    class Challenge {
+        id
+        to
+        purpose
+        context
+        codes : hash and expiry each
+        attempts
+        status
+    }
+    class AuthenticatorService {
+        +begin(user, label) Enrollment
+        +confirm(user, code) List~String~
+        +verify(user, code) Verification
+        +useRecoveryCode(user, typed) Verification
+    }
+    class SlidingWindowLimiter {
+        +reserve(key) Reservation
+    }
+    class Lockout {
+        +fail(key) int
+        +succeed(key)
+    }
+    class Courier {
+        +dispatch(message)
+    }
+    class Provider {
+        <<interface>>
+        +deliver(to, text)
+    }
+    class CodeHasher {
+        +hash(parts) byte[]
+    }
+    class SecretVault {
+        +seal(secret, context) Sealed
+        +open(sealed, context) byte[]
+    }
+    CodeService *-- Challenge
+    CodeService --> SlidingWindowLimiter : sends allowed
+    CodeService --> Lockout : wrong codes in a row
+    CodeService --> CodeHasher
+    CodeService --> Courier
+    Courier --> Provider : in order of preference
+    AuthenticatorService --> Lockout
+    AuthenticatorService --> CodeHasher
+    AuthenticatorService --> SecretVault

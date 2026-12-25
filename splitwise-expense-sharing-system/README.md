@@ -40,47 +40,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class SplitwiseService {
-        +addExpense(request) Expense
-        +deleteExpense(groupId, expenseId) Expense
-        +settleUp(key, groupId, from, to, amount) Expense
-        +suggestedSettlements(groupId) List~Transaction~
-    }
-    class GroupLedger {
-        members
-        entries
-        lock
-        append(entry, key, request)
-    }
-    class Expense {
-        paidBy
-        amount
-        splits
-        kind
-        reversalOf
-    }
-    class BalanceSheet {
-        owes
-        +apply(entry)
-        +netBalances() Map
-        +replay(ledger) BalanceSheet
-    }
-    class SplitStrategy {
-        <<interface>>
-        +split(total, participants) List~Split~
-    }
-    class DebtSimplifier {
-        <<interface>>
-        +simplify(netBalances) List~Transaction~
-    }
-    SplitwiseService *-- GroupLedger
-    SplitwiseService --> SplitStrategy
-    SplitwiseService --> DebtSimplifier
-    GroupLedger *-- Expense
-    GroupLedger *-- BalanceSheet
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `SplitwiseService` is the entry point. It finds the group, takes its lock and does the work.
 - `GroupLedger` holds everything about one group: members, entries, balances and the lock.
@@ -126,26 +86,7 @@ Asha never had a debt to Chen, so `settleUp` can't only look at the pair. A paym
 <a id="4-how-an-expense-is-added"></a>
 ## 4. <a name="h-04-how-an-expense-is-added"><img src="images/icons/heading/README/04-how-an-expense-is-added.svg" height="36" align="middle" alt="How an expense is added"></a>
 
-```mermaid
-sequenceDiagram
-    actor M as Member
-    participant S as SplitwiseService
-    participant G as GroupLedger
-    participant P as SplitStrategy
-    participant B as BalanceSheet
-    M->>S: addExpense(request with key)
-    S->>G: lock
-    S->>G: was this key used before?
-    G-->>S: no
-    S->>P: split(100.00, three people)
-    P-->>S: 33.34, 33.33, 33.33
-    Note over S: payer and participants are members?
-    S->>G: append(expense, key, request)
-    G->>B: apply(expense)
-    S->>G: unlock
-    Note over S: now tell the listeners
-    S-->>M: expense
-```
+<img src="images/diagrams/readme-02-how-an-expense-is-added.jpg" width="1000" alt="How an expense is added">
 
 The key is made by the app once per tap on "Save". If the answer gets lost and the app tries again, the same key returns the same expense. The same key with other data is refused, because that is a mistake in the app.
 

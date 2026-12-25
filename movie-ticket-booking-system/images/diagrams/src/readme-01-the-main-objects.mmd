@@ -1,0 +1,51 @@
+classDiagram
+    direction LR
+    class BookingService {
+        +availableSeats(showId) List~Seat~
+        +holdSeats(userId, showId, seatIds) Booking
+        +confirm(bookingId) Booking
+        +cancel(bookingId) Booking
+        +expireStaleHolds() int
+        +retryRefunds() int
+    }
+    class CatalogService {
+        +addShow(...) Show
+        +searchShows(city, movieTitle, date, zone) List~Show~
+    }
+    class SeatLockProvider {
+        <<interface>>
+        +tryLock(showId, seatIds, ownerId, ttl) boolean
+        +unlock(showId, seatIds, ownerId)
+    }
+    class Show {
+        startTime
+        bookedSeats
+        +tryCommitSeats(seats, bookingId) boolean
+    }
+    class Booking {
+        seats
+        amount
+        holdExpiresAt
+        status
+    }
+    class PricingStrategy {
+        <<interface>>
+        +price(show, seats) BigDecimal
+    }
+    class RefundPolicy {
+        <<interface>>
+        +refundFor(paid, cancelledAt, showStart) BigDecimal
+    }
+    class PaymentGateway {
+        <<interface>>
+        +charge(idempotencyKey, userId, amount) PaymentResult
+        +refund(idempotencyKey, amount)
+    }
+    BookingService --> CatalogService
+    BookingService --> SeatLockProvider
+    BookingService --> PricingStrategy
+    BookingService --> RefundPolicy
+    BookingService --> PaymentGateway
+    BookingService "1" o-- "*" Booking
+    CatalogService "1" o-- "*" Show
+    Booking "*" --> "1" Show

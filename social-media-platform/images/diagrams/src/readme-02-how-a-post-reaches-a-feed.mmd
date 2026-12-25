@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor A as Ann
+    participant P as PostService
+    participant F as FeedService
+    participant T as Timeline of Bob
+    participant V as Visibility
+    actor B as Bob
+    A->>P: publish("Hello")
+    Note over P: id, store, outbox of Ann
+    P->>F: published(post)
+    P-->>A: done
+    Note over F: in the background, 1,000 followers per task
+    F->>T: add(post id)
+    B->>F: latest(first page)
+    F->>T: newest ids
+    Note over F: merge with Bob's own posts and with celebrities he follows
+    F->>V: canSee(Bob, post), for each entry
+    V-->>F: yes
+    F-->>B: page and cursor

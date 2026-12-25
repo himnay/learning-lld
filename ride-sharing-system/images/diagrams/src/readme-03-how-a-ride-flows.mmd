@@ -1,0 +1,21 @@
+sequenceDiagram
+    actor R as Rider
+    participant S as RideService
+    participant P as PaymentGateway
+    actor A as Driver Ayo
+    actor B as Driver Bea
+    R->>S: requestRide(quote Q1, 11.40)
+    S->>P: authorize(11.40)
+    Note over S: reserve Ayo, 15 seconds
+    S->>A: new ride?
+    A->>S: declineOffer
+    S->>B: new ride?
+    B->>S: acceptOffer
+    S-->>R: Bea is on the way, your PIN is 4236
+    B->>S: driverArrived
+    B->>S: startTrip(4236)
+    Note over S: GPS points add up the distance
+    B->>S: completeTrip
+    Note over S: ended where quoted: 11.40
+    S->>P: capture(11.40)
+    S-->>B: receipt, you earn 7.80

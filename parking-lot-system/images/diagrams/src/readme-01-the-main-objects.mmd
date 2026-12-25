@@ -1,0 +1,44 @@
+classDiagram
+    direction LR
+    class ParkingLot {
+        +park(vehicle) Ticket
+        +quote(ticketId) BigDecimal
+        +checkout(ticketId, mode) Receipt
+        +checkoutLostTicket(licensePlate, mode) Receipt
+        +updatePricingStrategy(next) int
+    }
+    class ParkingFloor {
+        -Map freeSpots
+        +claimNearest(type, vehicle) Optional~ParkingSpot~
+        +release(spot, vehicle)
+    }
+    class ParkingSpot {
+        -AtomicReference~Vehicle~ occupant
+        +tryOccupy(vehicle) boolean
+        +release(expected)
+    }
+    class Ticket {
+        spot
+        entryTime
+        tariffVersion
+        status
+    }
+    class SpotAllocationStrategy {
+        <<interface>>
+        +allocate(floors, vehicle) Optional~ParkingSpot~
+    }
+    class PricingStrategy {
+        <<interface>>
+        +calculateFee(vehicleType, entryTime, exitTime) BigDecimal
+    }
+    class PaymentProcessor {
+        <<interface>>
+        +pay(idempotencyKey, amount) PaymentResult
+    }
+    ParkingLot *-- ParkingFloor
+    ParkingFloor *-- ParkingSpot
+    ParkingLot *-- Ticket
+    Ticket --> ParkingSpot
+    ParkingLot --> SpotAllocationStrategy
+    ParkingLot --> PricingStrategy
+    ParkingLot --> PaymentProcessor

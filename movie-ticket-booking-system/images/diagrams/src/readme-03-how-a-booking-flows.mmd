@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor U as User
+    participant B as BookingService
+    participant K as SeatLockProvider
+    participant P as PaymentGateway
+    participant S as Show
+    U->>B: holdSeats(user, show, [A1, A2])
+    B->>K: tryLock([A1, A2], booking, 8 min)
+    K-->>B: true
+    B-->>U: booking, 500.00, PENDING_PAYMENT
+    U->>B: confirm(booking)
+    B->>P: charge(booking id, user, 500.00)
+    P-->>B: success
+    B->>K: tryLock again: still ours?
+    K-->>B: true
+    B->>S: tryCommitSeats([A1, A2])
+    S-->>B: true
+    B->>K: unlock([A1, A2])
+    B-->>U: CONFIRMED

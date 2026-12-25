@@ -43,48 +43,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class Atm {
-        -AtmState state
-        -ReentrantLock lock
-        +insertCard(card) Screen
-        +enterPin(pin) Screen
-        +withdraw(accountId, amount) Screen
-        +takeCard() Screen
-        +takeCash() Screen
-        +tick() Optional~Screen~
-    }
-    class AtmState {
-        <<sealed interface>>
-        +withdraw(atm, accountId, amount, acceptedFee) Transition
-        +takeCard(atm) Transition
-        +timeout(atm, now) Optional~Transition~
-    }
-    class CashDispenser {
-        +plan(amount) Optional~Map~
-        +dispense(plan) Map
-        +retract(notes)
-    }
-    class AdviceQueue {
-        ~submit(advice, host, journal) boolean
-        ~flush(host, journal)
-    }
-    class HostGateway {
-        <<interface>>
-        +verifyPin(card, pin) PinCheck
-        +authorizeWithdrawal(txnId, card, accountId, amount, fee)
-        +completeWithdrawal(txnId, card, dispensed)
-        +reverse(txnId, card)
-    }
-    Atm --> AtmState : hands every event to
-    Atm --> CashDispenser
-    Atm --> AdviceQueue
-    Atm --> HostGateway
-    HostGateway <|.. BankNetwork
-    HostGateway <|.. Bank
-    BankNetwork --> HostGateway : routes by card number
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `Atm` is the machine. Its public methods are the buttons, the slots and the timer.
 - `AtmState` has seven small records: `Idle`, `AwaitingPin`, `Menu`, `DepositEscrow`, `CardEjected`, `CashPresented` and `Maintenance`.
@@ -100,20 +59,7 @@ classDiagram
 
 You can't withdraw before the PIN, or take cash twice. With flags and `if`s, someone forgets a check. Here `AtmState` refuses every action by default, and each state overrides only the few it allows. A forbidden order of steps is impossible, not merely checked.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> AwaitingPin : insertCard
-    AwaitingPin --> Menu : right PIN
-    AwaitingPin --> Idle : third wrong PIN, card kept
-    AwaitingPin --> CardEjected : cancel or timeout
-    Menu --> DepositEscrow : depositNotes
-    DepositEscrow --> Menu : confirm or cancel
-    Menu --> CardEjected : withdrawal approved, cancel or timeout
-    CardEjected --> CashPresented : takeCard, cash was approved
-    CardEjected --> Idle : takeCard, or card kept after 30 s
-    CashPresented --> Idle : takeCash, or cash pulled back after 30 s
-```
+<img src="images/diagrams/readme-02-each-state-accepts-only-its-own-buttons.jpg" width="921" alt="Each state accepts only its own buttons">
 
 The diagram leaves out a few side paths: an unreadable card goes straight to `CardEjected`, a bank can tell the machine to keep the card at any request, a deposit that times out returns the notes and the card, and an operator moves the machine between `Idle` and `Maintenance`.
 
@@ -144,28 +90,7 @@ This is why the machine may resend freely. Reports of things that have already h
 <a id="4-how-a-withdrawal-flows"></a>
 ## 4. <a name="h-04-how-a-withdrawal-flows"><img src="images/icons/heading/README/04-how-a-withdrawal-flows.svg" height="36" align="middle" alt="How a withdrawal flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor C as Customer
-    participant A as Atm
-    participant D as CashDispenser
-    participant B as Bank
-    Note over C,B: card inserted, PIN accepted
-    C->>A: withdraw(checking, 100)
-    A->>D: plan(100)
-    D-->>A: 2 x 50
-    A->>B: authorizeWithdrawal(ATM-7-000001, 100)
-    Note over B: check daily limit and balance, hold 100
-    B-->>A: approved
-    A-->>C: please take your card
-    C->>A: takeCard()
-    A->>D: dispense(2 x 50)
-    A-->>C: please take your cash
-    C->>A: takeCash()
-    A->>B: completeWithdrawal(ATM-7-000001, 100)
-    Note over B: release the hold, charge 100
-    A-->>C: thank you, receipt
-```
+<img src="images/diagrams/readme-03-how-a-withdrawal-flows.jpg" width="1000" alt="How a withdrawal flows">
 
 The machine plans the notes before it asks the bank, because an amount it can't pay shouldn't reach the bank at all.
 

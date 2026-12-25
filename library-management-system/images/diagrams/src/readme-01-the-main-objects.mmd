@@ -1,0 +1,56 @@
+classDiagram
+    direction TB
+    class LibraryService {
+        +search(query) List~Book~
+        +checkout(memberId, barcode) Loan
+        +returnItem(barcode) ReturnReceipt
+        +renew(memberId, loanId) Loan
+        +reserve(memberId, isbn) Reservation
+        +processExpiredHolds() int
+    }
+    class Catalog {
+        +add(book)
+        +search(query) List~Book~
+    }
+    class Book {
+        <<record>>
+        isbn
+        title
+        authors
+        referenceOnly
+    }
+    class BookItem {
+        barcode
+        isbn
+        status
+    }
+    class Member {
+        tier
+        status
+        activeLoans
+        fineBalance
+        +tryAcquireLoanSlot() boolean
+    }
+    class Loan {
+        dueOn
+        renewals
+        status
+    }
+    class Reservation {
+        status
+        heldBarcode
+        holdExpiresOn
+    }
+    class FinePolicy {
+        <<interface>>
+        +fineFor(dueOn, returnedOn) BigDecimal
+    }
+    LibraryService --> Catalog
+    LibraryService --> FinePolicy
+    Catalog "1" o-- "*" Book
+    LibraryService "1" o-- "*" BookItem
+    LibraryService "1" o-- "*" Member
+    LibraryService "1" o-- "*" Loan
+    LibraryService "1" o-- "*" Reservation
+    BookItem "*" --> "1" Book : isbn
+    Loan "*" --> "1" BookItem : barcode

@@ -1,0 +1,53 @@
+classDiagram
+    direction TB
+    class NotificationService {
+        +send(request) Notification
+        +cancel(notificationId) int
+        +dispatchDue() int
+        +requeueStuck(timeout) int
+        +recordReceipt(providerMessageId, receipt, reason) boolean
+        +redrive(deliveryId)
+    }
+    class NotificationRequest {
+        <<record>>
+        idempotencyKey
+        userIds
+        category
+        priority
+        templateId
+        channels
+        sendAt
+    }
+    class Notification {
+        deliveries
+    }
+    class Delivery {
+        channel
+        address
+        message
+        status
+        attempts
+        readyAt
+    }
+    class DeliveryQueue {
+        +offer(delivery)
+        +poll(now) Optional~Delivery~
+    }
+    class Dispatcher {
+        ~processNext() boolean
+    }
+    class ChannelRouter {
+        +send(delivery) Optional~Routed~
+    }
+    class NotificationProvider {
+        <<interface>>
+        +send(delivery) SendResult
+    }
+    NotificationService ..> NotificationRequest
+    NotificationService "1" o-- "*" Notification
+    Notification "1" *-- "*" Delivery
+    NotificationService --> DeliveryQueue
+    NotificationService --> Dispatcher
+    Dispatcher --> DeliveryQueue
+    Dispatcher --> ChannelRouter
+    ChannelRouter "1" o-- "*" NotificationProvider

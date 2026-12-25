@@ -40,52 +40,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class PostService {
-        +publish(draft) Post
-        +repost(user, postId) Post
-        +like(user, postId) boolean
-        +delete(user, postId) boolean
-    }
-    class SocialGraph {
-        +follow(follower, followee) FollowResult
-        +block(blocker, target)
-        +follows(follower, followee) boolean
-        +isCelebrity(handle) boolean
-    }
-    class FeedService {
-        +latest(user, cursor, limit) FeedPage
-        +top(user, cursor, limit) FeedPage
-        +profile(viewer, author, cursor, limit) FeedPage
-    }
-    class Visibility {
-        +canSee(viewer, post) boolean
-        +canReply(user, parent) boolean
-    }
-    class PostStore {
-        +outbox(author) NavigableMap
-        +pulledOutbox(author) NavigableMap
-    }
-    class Timeline {
-        ids
-        stale
-    }
-    class PostListener {
-        <<interface>>
-        +published(post)
-        +liked(user, post)
-        +deleted(post)
-    }
-    PostService --> PostStore
-    PostService --> Visibility
-    PostService --> PostListener
-    PostListener <|.. FeedService
-    FeedService *-- Timeline
-    FeedService --> PostStore
-    FeedService --> Visibility
-    Visibility --> SocialGraph
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="939" alt="The main objects">
 
 - `SocialGraph` knows who follows, blocks or mutes whom.
 - `PostService` writes posts and `PostStore` keeps them. The **outbox** of an account is everything it posted, newest first.
@@ -135,27 +90,7 @@ This also gives stable pages. The cursor is the last id shown, and the next page
 <a id="4-how-a-post-reaches-a-feed"></a>
 ## 4. <a name="h-04-how-a-post-reaches-a-feed"><img src="images/icons/heading/README/04-how-a-post-reaches-a-feed.svg" height="36" align="middle" alt="How a post reaches a feed"></a>
 
-```mermaid
-sequenceDiagram
-    actor A as Ann
-    participant P as PostService
-    participant F as FeedService
-    participant T as Timeline of Bob
-    participant V as Visibility
-    actor B as Bob
-    A->>P: publish("Hello")
-    Note over P: id, store, outbox of Ann
-    P->>F: published(post)
-    P-->>A: done
-    Note over F: in the background, 1,000 followers per task
-    F->>T: add(post id)
-    B->>F: latest(first page)
-    F->>T: newest ids
-    Note over F: merge with Bob's own posts and with celebrities he follows
-    F->>V: canSee(Bob, post), for each entry
-    V-->>F: yes
-    F-->>B: page and cursor
-```
+<img src="images/diagrams/readme-02-how-a-post-reaches-a-feed.jpg" width="1000" alt="How a post reaches a feed">
 
 If Ann were a celebrity, the copying step would be missing. Her post would come in at the merge.
 

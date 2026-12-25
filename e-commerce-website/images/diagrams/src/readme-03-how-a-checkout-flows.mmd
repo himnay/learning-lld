@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor S as Shopper
+    participant C as CheckoutService
+    participant I as InventoryService
+    participant P as PaymentGateway
+    participant O as OrderService
+    S->>C: checkout(key k-1, cart, address)
+    Note over C: compare prices
+    C->>I: reserve(k-1, lines, 15 min)
+    I-->>C: held in Newark and Dallas
+    Note over C: RESERVED, then AUTHORIZING
+    C->>P: authorize("auth-k-1", total)
+    P-->>C: approved, AUTH-1
+    Note over C: AUTHORIZED
+    C->>I: commit(k-1)
+    Note over I: the hold no longer expires
+    C->>O: place(order with AUTH-1)
+    Note over O: one parcel per warehouse, OrderPlaced in the outbox
+    O-->>C: O-1001
+    C-->>S: CONFIRMED, order O-1001

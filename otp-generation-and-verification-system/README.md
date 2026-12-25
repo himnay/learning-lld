@@ -43,59 +43,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class CodeService {
-        +send(request) ChallengeView
-        +resend(challengeId, clientIp) ChallengeView
-        +verify(challengeId, purpose, context, code, clientIp) Verification
-    }
-    class Challenge {
-        id
-        to
-        purpose
-        context
-        codes : hash and expiry each
-        attempts
-        status
-    }
-    class AuthenticatorService {
-        +begin(user, label) Enrollment
-        +confirm(user, code) List~String~
-        +verify(user, code) Verification
-        +useRecoveryCode(user, typed) Verification
-    }
-    class SlidingWindowLimiter {
-        +reserve(key) Reservation
-    }
-    class Lockout {
-        +fail(key) int
-        +succeed(key)
-    }
-    class Courier {
-        +dispatch(message)
-    }
-    class Provider {
-        <<interface>>
-        +deliver(to, text)
-    }
-    class CodeHasher {
-        +hash(parts) byte[]
-    }
-    class SecretVault {
-        +seal(secret, context) Sealed
-        +open(sealed, context) byte[]
-    }
-    CodeService *-- Challenge
-    CodeService --> SlidingWindowLimiter : sends allowed
-    CodeService --> Lockout : wrong codes in a row
-    CodeService --> CodeHasher
-    CodeService --> Courier
-    Courier --> Provider : in order of preference
-    AuthenticatorService --> Lockout
-    AuthenticatorService --> CodeHasher
-    AuthenticatorService --> SecretVault
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `CodeService` handles codes that are sent. A `Challenge` is one request for a code. Its id is 128 random bits, so nobody can guess someone else's.
 - `AuthenticatorService` handles codes that are computed on a device. It keeps each user's secret encrypted in the `SecretVault`.
@@ -152,39 +100,13 @@ At setup the server creates a random secret, and the phone scans it as a QR code
 <a id="4-how-a-code-flows"></a>
 ## 4. <a name="h-04-how-a-code-flows"><img src="images/icons/heading/README/04-how-a-code-flows.svg" height="36" align="middle" alt="How a code flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant S as CodeService
-    participant L as SlidingWindowLimiter
-    participant C as Courier
-    participant P as Provider
-    U->>S: send(SMS, +44 7700 900123, LOGIN)
-    S->>L: reserve a slot per address, network, country
-    L-->>S: granted
-    Note over S: draw the code, keep only its hash
-    S->>C: dispatch(message)
-    S-->>U: challenge id, "sent to +44 ••••••••23"
-    C->>P: deliver(text)
-    P-->>U: 368391
-    U->>S: verify(challenge id, LOGIN, 368392)
-    S-->>U: WRONG_CODE, 4 tries left
-    U->>S: verify(challenge id, LOGIN, 368391)
-    Note over S: hash again, compare, mark as used
-    S-->>U: VERIFIED
-```
+<img src="images/diagrams/readme-02-how-a-code-flows.jpg" width="1000" alt="How a code flows">
 
 The message goes out after all locks are released and on another thread, so a slow gateway never makes a user wait. If a gateway fails three times in a row, the `CircuitBreaker` skips it for 30 seconds and the next one takes over.
 
 A challenge can only move forward. Resends and the first four wrong codes leave it `PENDING`:
 
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING : send
-    PENDING --> VERIFIED : right code
-    PENDING --> FAILED : fifth wrong code
-    PENDING --> EXPIRED : 15 min over, or replaced
-```
+<img src="images/diagrams/readme-03-how-a-code-flows.jpg" width="589" alt="How a code flows">
 
 After a resend the first code still works until its five minutes are over. Texts overtake each other, and people type whichever arrives first.
 

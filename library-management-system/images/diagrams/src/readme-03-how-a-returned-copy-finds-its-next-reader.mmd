@@ -1,0 +1,18 @@
+sequenceDiagram
+    actor A as Asha
+    actor B as Bilal
+    participant L as LibraryService
+    participant Q as queue of the title
+    participant N as LibraryEventListener
+    B->>L: reserve(Bilal, isbn)
+    L->>Q: Bilal joins, Chen joins later
+    A->>L: returnItem("EJ-1")
+    Note over L: lock the title
+    L->>L: close the loan, add the fine
+    L->>Q: who is first?
+    Q-->>L: Bilal
+    Note over L: EJ-1 is ON_HOLD for Bilal, 3 days
+    Note over L: unlock the title
+    L->>N: onHoldReady(Bilal's reservation)
+    B->>L: checkout(Bilal, "EJ-1")
+    Note over L: hold FULFILLED, EJ-1 is ON_LOAN

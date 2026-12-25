@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor G as Guest
+    participant H as HotelService
+    participant I as RoomInventory
+    participant P as PaymentGateway
+    G->>H: hold(key, DBL, 5th to 7th, FLEXIBLE)
+    H->>I: tryReserve(5th to 7th)
+    I-->>H: true
+    H-->>G: B1001 HELD, 242.00, 10 minutes
+    G->>H: confirm(B1001, card)
+    H->>P: authorize("B1001/payment-1", card, 110.00)
+    H-->>G: CONFIRMED
+    G->>H: checkIn(B1001)
+    Note over H: a clean Double is occupied: room 102
+    H-->>G: CheckedIn(102)
+    Note over H: runNightAudit posts each night to the folio
+    G->>H: checkOut(B1001)
+    H->>P: charge("B1001/payment-2", card, 242.00)
+    Note over H: release the card hold, room 102 needs cleaning
+    H-->>G: Receipt

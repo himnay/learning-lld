@@ -40,52 +40,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class CartService {
-        +addItem(cartId, sku, quantity, requestId) Cart
-        +updateQuantity(cartId, expectedVersion, sku, quantity) Cart
-        +applyCoupon(cartId, code) Cart
-        +mergeGuestCart(guestCartId, customerId) MergeResult
-        +price(cartId) PricedCart
-    }
-    class CheckoutService {
-        +checkout(request) Order
-    }
-    class Cart {
-        version
-        lines
-        coupons
-        status
-    }
-    class CartStore {
-        +replace(expected, updated) boolean
-        +replaceBoth(expectedA, updatedA, expectedB, updatedB) boolean
-    }
-    class PricingEngine {
-        +price(cartId, cartVersion, items, codes, customer, now) PricedCart
-    }
-    class Promotion {
-        <<interface>>
-        +label() String
-        +scope() Scope
-    }
-    class CouponBook {
-        +redeem(coupon, customerId, orderId) Optional~String~
-        +release(coupon, orderId)
-    }
-    class Catalog {
-        +take(units) Optional~Shortage~
-        +giveBack(units)
-    }
-    CheckoutService --> CartService
-    CheckoutService --> CouponBook
-    CheckoutService --> Catalog
-    CartService --> CartStore
-    CartService --> PricingEngine
-    CartStore *-- Cart
-    PricingEngine --> Promotion
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `Cart` is a record with products and quantities, coupon codes and a version number. It holds **no total**.
 - `CartService` edits and prices carts. `CartStore` keeps them.
@@ -131,24 +86,7 @@ The shopper enters up to 5 codes, and only some can be combined. Taking the bigg
 <a id="4-how-a-checkout-flows"></a>
 ## 4. <a name="h-04-how-a-checkout-flows"><img src="images/icons/heading/README/04-how-a-checkout-flows.svg" height="36" align="middle" alt="How a checkout flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor S as Shopper
-    participant K as CheckoutService
-    participant C as CartService
-    participant B as CouponBook
-    participant G as Catalog
-    S->>K: checkout(cart C1, version 4, total 24.20)
-    K->>C: price(C1)
-    C-->>K: version 4, total 24.20
-    Note over K: same as the shopper saw
-    K->>B: redeem(LIMITED)
-    B-->>K: counted
-    K->>G: take(2 mugs)
-    G-->>K: taken
-    Note over K: close C1, only if still version 4
-    K-->>S: order O1001
-```
+<img src="images/diagrams/readme-02-how-a-checkout-flows.jpg" width="1000" alt="How a checkout flows">
 
 Three things can go wrong on the way, and each has a clear answer:
 

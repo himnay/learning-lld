@@ -43,62 +43,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class DriveService {
-        +startUpload(userId, folderId, name, chunkRefs) UploadPlan
-        +uploadChunk(userId, sessionId, content)
-        +commit(userId, sessionId) UploadResult
-        +download(userId, fileId) byte[]
-        +move(userId, nodeId, newParentId)
-        +share(userId, nodeId, granteeId, role)
-        +changes(userId, cursor, limit) ChangePage
-    }
-    class UploadSession {
-        -Set~ChunkHash~ missing
-        -Set~ChunkHash~ pinned
-        -State state
-    }
-    class Tree {
-        ~roleOf(userId, node) Role
-        ~audience(node) Set~String~
-    }
-    class Node {
-        <<sealed>>
-        -String ownerId
-        -Map~String, Role~ grants
-        -Instant trashedAt
-    }
-    class FileVersion {
-        +int number
-        +List~ChunkHash~ chunks
-        +long size
-    }
-    class ChunkStore {
-        +storeAndPin(content) ChunkHash
-        +addReference(hash)
-        +collectGarbage() int
-    }
-    class QuotaLedger {
-        +reserve(userId, bytes) boolean
-        +settle(userId, reserved, used)
-    }
-    class ChangeLog {
-        +append(nodeId, kind, at, before, after)
-        +since(userId, cursor, limit) ChangePage
-    }
-    DriveService --> UploadSession : open uploads
-    DriveService --> Tree
-    DriveService --> ChunkStore
-    DriveService --> QuotaLedger
-    DriveService --> ChangeLog
-    Tree --> Node
-    Node <|-- Folder
-    Node <|-- FileNode
-    FileNode --> FileVersion
-    FileVersion ..> ChunkStore : names chunks by hash
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `DriveService` is the front door. It checks access and holds the lock on the tree.
 - `Tree` holds the folders and files as `Node`s, and answers "who may do what here?".
@@ -144,27 +89,7 @@ The owner of a folder can edit other people's files inside it, but not delete th
 <a id="4-how-an-upload-flows"></a>
 ## 4. <a name="h-04-how-an-upload-flows"><img src="images/icons/heading/README/04-how-an-upload-flows.svg" height="36" align="middle" alt="How an upload flows"></a>
 
-```mermaid
-sequenceDiagram
-    participant C as DriveClient
-    participant D as DriveService
-    participant Q as QuotaLedger
-    participant S as ChunkStore
-    C->>C: cut into chunks, hash each
-    C->>D: startUpload(folder, "holiday.mov", hashes and sizes)
-    D->>Q: reserve(full size)
-    D->>S: pin(chunks this person sent before)
-    D-->>C: UploadPlan: session S7, missing chunks
-    loop each missing chunk
-        C->>D: uploadChunk(S7, bytes)
-        D->>S: storeAndPin(bytes)
-    end
-    C->>D: commit(S7)
-    Note over D: tree lock: check access again, add the file
-    D->>Q: settle(reservation becomes use)
-    D->>S: addReference, then unpin
-    D-->>C: CREATED, version 1
-```
+<img src="images/diagrams/readme-02-how-an-upload-flows.jpg" width="1000" alt="How an upload flows">
 
 If the connection drops, the client calls `resume(S7)` and gets the chunks that are still missing. If the answer to `commit` is lost, it commits again and gets the first result: the session remembers it.
 

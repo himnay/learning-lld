@@ -1,0 +1,18 @@
+stateDiagram-v2
+    [*] --> READY_TO_SHIP : copy in stock
+    [*] --> BACKORDERED : sold out
+    [*] --> PREORDERED : not released
+    [*] --> DELIVERED : e-book
+    PREORDERED --> CHARGING : release day
+    CHARGING --> PREORDERED : no answer
+    CHARGING --> READY_TO_SHIP : paid
+    CHARGING --> BACKORDERED : paid, sold out
+    CHARGING --> DELIVERED : paid e-book
+    CHARGING --> CANCELLED : declined
+    BACKORDERED --> READY_TO_SHIP : copies arrive
+    READY_TO_SHIP --> SHIPPED : ship
+    SHIPPED --> DELIVERED : deliver
+    PREORDERED --> CANCELLED : cancel
+    BACKORDERED --> CANCELLED : cancel
+    READY_TO_SHIP --> CANCELLED : cancel
+    DELIVERED --> REFUNDED : e-book returned

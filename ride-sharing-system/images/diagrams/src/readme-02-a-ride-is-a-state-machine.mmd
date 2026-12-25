@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> MATCHING : requestRide
+    MATCHING --> ACCEPTED : acceptOffer
+    ACCEPTED --> ARRIVED : driverArrived
+    ARRIVED --> IN_PROGRESS : startTrip with the PIN
+    IN_PROGRESS --> COMPLETED : completeTrip
+    ACCEPTED --> MATCHING : driver gone
+    ARRIVED --> MATCHING : driver gone
+    MATCHING --> UNMATCHED : 3 minutes, no driver
+    COMPLETED --> [*]
+    UNMATCHED --> [*]
+    MATCHING --> CANCELLED : cancelled
+    ACCEPTED --> CANCELLED : cancelled
+    ARRIVED --> CANCELLED : cancelled
+    CANCELLED --> [*]

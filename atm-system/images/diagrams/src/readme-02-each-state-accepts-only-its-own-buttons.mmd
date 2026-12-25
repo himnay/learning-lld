@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> AwaitingPin : insertCard
+    AwaitingPin --> Menu : right PIN
+    AwaitingPin --> Idle : third wrong PIN, card kept
+    AwaitingPin --> CardEjected : cancel or timeout
+    Menu --> DepositEscrow : depositNotes
+    DepositEscrow --> Menu : confirm or cancel
+    Menu --> CardEjected : withdrawal approved, cancel or timeout
+    CardEjected --> CashPresented : takeCard, cash was approved
+    CardEjected --> Idle : takeCard, or card kept after 30 s
+    CashPresented --> Idle : takeCash, or cash pulled back after 30 s

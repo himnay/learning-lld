@@ -47,61 +47,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class NotificationService {
-        +send(request) Notification
-        +cancel(notificationId) int
-        +dispatchDue() int
-        +requeueStuck(timeout) int
-        +recordReceipt(providerMessageId, receipt, reason) boolean
-        +redrive(deliveryId)
-    }
-    class NotificationRequest {
-        <<record>>
-        idempotencyKey
-        userIds
-        category
-        priority
-        templateId
-        channels
-        sendAt
-    }
-    class Notification {
-        deliveries
-    }
-    class Delivery {
-        channel
-        address
-        message
-        status
-        attempts
-        readyAt
-    }
-    class DeliveryQueue {
-        +offer(delivery)
-        +poll(now) Optional~Delivery~
-    }
-    class Dispatcher {
-        ~processNext() boolean
-    }
-    class ChannelRouter {
-        +send(delivery) Optional~Routed~
-    }
-    class NotificationProvider {
-        <<interface>>
-        +send(delivery) SendResult
-    }
-    NotificationService ..> NotificationRequest
-    NotificationService "1" o-- "*" Notification
-    Notification "1" *-- "*" Delivery
-    NotificationService --> DeliveryQueue
-    NotificationService --> Dispatcher
-    Dispatcher --> DeliveryQueue
-    Dispatcher --> ChannelRouter
-    ChannelRouter "1" o-- "*" NotificationProvider
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `NotificationService` takes requests and answers questions about them.
 - `Delivery` is one text to one address. A user with two phones gets two push deliveries. Each one is sent, repeated and tracked on its own.
@@ -130,21 +76,7 @@ The user's wishes are checked twice. Once when the request comes in, and again j
 
 After the last try the delivery becomes `DEAD_LETTERED`. Someone looks at the reason, and `redrive` sends it off again.
 
-```mermaid
-stateDiagram-v2
-    [*] --> QUEUED : send
-    [*] --> SUPPRESSED : not wanted, no address
-    QUEUED --> SENDING : a worker claims it
-    QUEUED --> CANCELLED : cancel
-    SENDING --> SENT : sent
-    SENDING --> QUEUED : try again later, night, limit reached
-    SENDING --> SUPPRESSED : unwanted
-    SENDING --> FAILED : failed for good
-    SENDING --> DEAD_LETTERED : last try failed
-    DEAD_LETTERED --> QUEUED : redrive
-    SENT --> DELIVERED : receipt
-    SENT --> FAILED : bounced
-```
+<img src="images/diagrams/readme-02-not-every-failure-is-the-same.jpg" width="841" alt="Not every failure is the same">
 
 ### Stop calling a provider that is down
 
@@ -161,29 +93,7 @@ If urgent messages always went first, a busy day would hold back the others for 
 
 The main SMS provider is down here, and the backup steps in:
 
-```mermaid
-sequenceDiagram
-    participant C as Order service
-    participant S as NotificationService
-    participant Q as DeliveryQueue
-    participant W as Dispatcher
-    participant R as ChannelRouter
-    participant P as Providers
-    C->>S: send(request, key "order-42")
-    S->>S: check, fill in the text
-    S->>Q: offer(delivery)
-    S-->>C: notification, QUEUED
-    W->>Q: poll(now)
-    Q-->>W: delivery
-    Note over W: claim it, check wishes,<br/>address, night and limit
-    W->>R: send(delivery)
-    R->>P: main provider: send
-    P-->>R: timeout
-    R->>P: backup provider: send
-    P-->>R: accepted
-    R-->>W: Sent
-    Note over W: status is SENT
-```
+<img src="images/diagrams/readme-03-how-a-message-flows.jpg" width="1000" alt="How a message flows">
 
 If the backup had failed too, the delivery would go back to the queue with a later time.
 

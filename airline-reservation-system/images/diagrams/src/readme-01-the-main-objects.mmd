@@ -1,0 +1,58 @@
+classDiagram
+    direction TB
+    class ReservationService {
+        +search(request) List~Itinerary~
+        +book(request) BookingView
+        +pay(locator) BookingView
+        +cancel(locator) BookingView
+        +selectSeat(locator, flightId, passengerId, seatCode) BookingView
+        +joinWaitlist(request, fareClass) BookingView
+        +expireHolds() int
+    }
+    class DepartureControl {
+        +checkIn(locator, flightId) CheckInResult
+        +closeFlight(flightId) GateReport
+    }
+    class DisruptionService {
+        +cancelFlight(flightId, reason) DisruptionReport
+        +changeAircraft(flightId, replacement) List~String~
+    }
+    class Booking {
+        lock
+        status
+        holdUntil
+    }
+    class Segment {
+        fareClass
+        fares
+        seats
+    }
+    class FlightInventory {
+        lock
+        status
+        seatHolders
+    }
+    class CabinInventory {
+        +available(index, now, departure) int
+        +sell(index, seats)
+        +release(index, seats)
+    }
+    class FareBucket {
+        code
+        price
+        limitPercent
+        refundable
+    }
+    class PaymentGateway {
+        <<interface>>
+        +charge(key, amount) PaymentResult
+        +refund(key, amount)
+    }
+    DepartureControl --> ReservationService
+    DisruptionService --> ReservationService
+    ReservationService --> PaymentGateway
+    ReservationService "1" o-- "*" Booking
+    Booking "1" *-- "1..8" Segment
+    Segment --> FlightInventory
+    FlightInventory "1" *-- "2" CabinInventory
+    CabinInventory "1" o-- "*" FareBucket

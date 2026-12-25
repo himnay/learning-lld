@@ -43,44 +43,7 @@ Assumptions to agree on first: a landing has only UP and DOWN buttons, so the de
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class ElevatorController {
-        -List~ElevatorCar~ cars
-        -Deque~HallCall~ unassigned
-        +requestElevator(floor, direction) Optional~ElevatorCar~
-        +selectFloor(carId, floor)
-        +step()
-        +takeOutOfService(carId)
-        +activateFireRecall(lobbyFloor)
-    }
-    class DispatchStrategy {
-        <<interface>>
-        +select(candidates, call) Optional~ElevatorCar~
-    }
-    class ElevatorCar {
-        -ElevatorStatus status
-        -Set~HallCall~ pendingHallCalls
-        -int load
-        +assignHallCall(call)
-        +addCarCall(floor)
-        +estimateTicksTo(call) int
-        +step()
-    }
-    class LookStops {
-        -int floor
-        -Direction direction
-        -NavigableSet~Integer~ upStops
-        -NavigableSet~Integer~ downStops
-        +tick() TickResult
-        +copy() LookStops
-    }
-    ElevatorController --> DispatchStrategy : asks which car
-    ElevatorController o-- ElevatorCar
-    ElevatorCar *-- LookStops
-    DispatchStrategy <|.. EtaDispatchStrategy
-    DispatchStrategy <|.. RoundRobinStrategy
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="892" alt="The main objects">
 
 - `ElevatorController` is the building. It chooses a car for each hall call and remembers calls that no car can take yet.
 - `ElevatorCar` is one car: doors, load, and a lock around all of it.
@@ -125,47 +88,13 @@ The estimate is exact only if nothing changes. New calls and blocked doors make 
 
 Car A is at floor 3 on its way up to 10. Car B is idle at floor 9. Someone on floor 5 presses UP.
 
-```mermaid
-sequenceDiagram
-    actor P as Passenger
-    participant C as ElevatorController
-    participant S as EtaDispatchStrategy
-    participant A as Car A
-    participant B as Car B
-    P->>C: requestElevator(5, UP)
-    Note over C: no car has this call yet
-    C->>S: select([A, B], 5 UP)
-    S->>A: estimateTicksTo(5 UP)
-    A-->>S: 2
-    S->>B: estimateTicksTo(5 UP)
-    B-->>S: 4
-    S-->>C: A
-    C->>A: assignHallCall(5 UP)
-    C-->>P: car A is coming
-    loop each tick, until A is at floor 5
-        C->>A: step()
-    end
-    A-->>P: onDoorsOpened(A, 5)
-    P->>C: selectFloor(A, 8)
-    C->>A: addCarCall(8)
-```
+<img src="images/diagrams/readme-02-how-a-request-flows.jpg" width="1000" alt="How a request flows">
 
 If no car can take the call, because all are full or out of service, it goes into `unassigned` and is tried again after every tick.
 
 `step()` does something different in each state of the car:
 
-```mermaid
-stateDiagram-v2
-    [*] --> IDLE
-    IDLE --> MOVING : a stop above or below
-    IDLE --> DOORS_OPEN : call at this floor
-    MOVING --> DOORS_OPEN : reached a stop
-    DOORS_OPEN --> IDLE : door time is over
-    IDLE --> MAINTENANCE : takeOutOfService
-    MOVING --> MAINTENANCE : takeOutOfService
-    DOORS_OPEN --> MAINTENANCE : takeOutOfService
-    MAINTENANCE --> IDLE : returnToService
-```
+<img src="images/diagrams/readme-03-how-a-request-flows.jpg" width="814" alt="How a request flows">
 
 `MOVING` stands for the two values `MOVING_UP` and `MOVING_DOWN`. Doors open only from `IDLE` or on reaching a stop, and no path leads from `DOORS_OPEN` straight to `MOVING`. An overloaded car, a blocked door or a fire recall at the lobby simply keeps the car in `DOORS_OPEN`.
 

@@ -1,0 +1,69 @@
+classDiagram
+    direction LR
+    class OrderService {
+        +checkout(key, customerId, items, allowBackorder) Order
+        +cancel(orderId, isbn) Money
+        +returnEbook(orderId, isbn) Money
+        +ship(orderId) List~OrderLine~
+        +receiveStock(isbn, quantity)
+        +releaseDue() int
+        +retryRefunds() int
+    }
+    class Order {
+        customerId
+        shipping
+    }
+    class OrderLine {
+        isbn
+        quantity
+        unitPrice
+        +status() LineStatus
+    }
+    class Shelf {
+        onHand
+        reserved
+        onSale
+        waiting
+        preorders
+    }
+    class Library {
+        +claim(customerId, isbn, orderId)
+        +grant(customerId, isbn, orderId)
+        +downloadLink(customerId, isbn, deviceId) String
+    }
+    class CatalogService {
+        +edition(isbn) Edition
+        +lowestPriceSince(isbn, since) Money
+    }
+    class Work {
+        <<record>>
+        title
+        authors
+    }
+    class Edition {
+        <<record>>
+        isbn
+        format
+        price
+        releaseDate
+    }
+    class SearchIndex {
+        +refresh() long
+        +search(query) SearchResult
+    }
+    class PaymentGateway {
+        <<interface>>
+        +charge(key, customerId, amount) Charge
+        +undo(chargeKey)
+        +refund(key, chargeId, amount)
+    }
+    OrderService "1" o-- "*" Order
+    Order "1" *-- "*" OrderLine
+    OrderService "1" *-- "*" Shelf
+    OrderService --> Library
+    OrderService --> CatalogService
+    OrderService --> PaymentGateway
+    CatalogService "1" o-- "*" Work
+    CatalogService "1" o-- "*" Edition
+    Edition "*" --> "1" Work : workId
+    SearchIndex --> CatalogService

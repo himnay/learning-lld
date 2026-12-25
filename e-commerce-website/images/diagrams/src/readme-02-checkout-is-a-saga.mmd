@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> STARTED
+    STARTED --> RESERVED : stock held
+    RESERVED --> AUTHORIZING : about to ask the card provider
+    AUTHORIZING --> AUTHORIZED : card approved
+    AUTHORIZED --> CONFIRMED : order placed
+    STARTED --> COMPENSATING : price rose, out of stock or crashed
+    RESERVED --> COMPENSATING : crashed here, undone by recover
+    AUTHORIZING --> COMPENSATING : declined, or no answer three times
+    AUTHORIZED --> COMPENSATING : stock was sold meanwhile
+    COMPENSATING --> FAILED : stock and card released
+    CONFIRMED --> [*]
+    FAILED --> [*]

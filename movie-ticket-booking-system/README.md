@@ -47,59 +47,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class BookingService {
-        +availableSeats(showId) List~Seat~
-        +holdSeats(userId, showId, seatIds) Booking
-        +confirm(bookingId) Booking
-        +cancel(bookingId) Booking
-        +expireStaleHolds() int
-        +retryRefunds() int
-    }
-    class CatalogService {
-        +addShow(...) Show
-        +searchShows(city, movieTitle, date, zone) List~Show~
-    }
-    class SeatLockProvider {
-        <<interface>>
-        +tryLock(showId, seatIds, ownerId, ttl) boolean
-        +unlock(showId, seatIds, ownerId)
-    }
-    class Show {
-        startTime
-        bookedSeats
-        +tryCommitSeats(seats, bookingId) boolean
-    }
-    class Booking {
-        seats
-        amount
-        holdExpiresAt
-        status
-    }
-    class PricingStrategy {
-        <<interface>>
-        +price(show, seats) BigDecimal
-    }
-    class RefundPolicy {
-        <<interface>>
-        +refundFor(paid, cancelledAt, showStart) BigDecimal
-    }
-    class PaymentGateway {
-        <<interface>>
-        +charge(idempotencyKey, userId, amount) PaymentResult
-        +refund(idempotencyKey, amount)
-    }
-    BookingService --> CatalogService
-    BookingService --> SeatLockProvider
-    BookingService --> PricingStrategy
-    BookingService --> RefundPolicy
-    BookingService --> PaymentGateway
-    BookingService "1" o-- "*" Booking
-    CatalogService "1" o-- "*" Show
-    Booking "*" --> "1" Show
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `BookingService` leads through holding, paying and cancelling.
 - `SeatLockProvider` keeps the holds: which booking has which seat, and until when.
@@ -118,18 +66,7 @@ If we sold the seats at the first click, we would have to take them back from ev
 
 So the seats are held while the user pays. The hold carries its end time, and after that everybody treats the seat as free. No timer has to fire for that. The job `expireStaleHolds` only closes the old bookings.
 
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING_PAYMENT : holdSeats
-    PENDING_PAYMENT --> PAYMENT_IN_PROGRESS : confirm
-    PAYMENT_IN_PROGRESS --> CONFIRMED : paid, seats sold
-    PAYMENT_IN_PROGRESS --> PENDING_PAYMENT : declined, or no answer
-    PAYMENT_IN_PROGRESS --> CANCELLED : seats were lost
-    PAYMENT_IN_PROGRESS --> EXPIRED : hold was already over
-    PENDING_PAYMENT --> CANCELLED : cancel
-    PENDING_PAYMENT --> EXPIRED : eight minutes are over
-    CONFIRMED --> CANCELLED : cancel
-```
+<img src="images/diagrams/readme-02-first-hold-then-sell.jpg" width="687" alt="First hold, then sell">
 
 ### The hold is a help, the list of sold seats decides
 
@@ -147,27 +84,7 @@ A refund can fail as well. So the amount is written down first, and `retryRefund
 <a id="4-how-a-booking-flows"></a>
 ## 4. <a name="h-04-how-a-booking-flows"><img src="images/icons/heading/README/04-how-a-booking-flows.svg" height="36" align="middle" alt="How a booking flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant B as BookingService
-    participant K as SeatLockProvider
-    participant P as PaymentGateway
-    participant S as Show
-    U->>B: holdSeats(user, show, [A1, A2])
-    B->>K: tryLock([A1, A2], booking, 8 min)
-    K-->>B: true
-    B-->>U: booking, 500.00, PENDING_PAYMENT
-    U->>B: confirm(booking)
-    B->>P: charge(booking id, user, 500.00)
-    P-->>B: success
-    B->>K: tryLock again: still ours?
-    K-->>B: true
-    B->>S: tryCommitSeats([A1, A2])
-    S-->>B: true
-    B->>K: unlock([A1, A2])
-    B-->>U: CONFIRMED
-```
+<img src="images/diagrams/readme-03-how-a-booking-flows.jpg" width="1000" alt="How a booking flows">
 
 If the card is declined, the hold stays. The user can try another card until the eight minutes are over.
 

@@ -49,77 +49,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class OrderService {
-        +checkout(key, customerId, items, allowBackorder) Order
-        +cancel(orderId, isbn) Money
-        +returnEbook(orderId, isbn) Money
-        +ship(orderId) List~OrderLine~
-        +receiveStock(isbn, quantity)
-        +releaseDue() int
-        +retryRefunds() int
-    }
-    class Order {
-        customerId
-        shipping
-    }
-    class OrderLine {
-        isbn
-        quantity
-        unitPrice
-        +status() LineStatus
-    }
-    class Shelf {
-        onHand
-        reserved
-        onSale
-        waiting
-        preorders
-    }
-    class Library {
-        +claim(customerId, isbn, orderId)
-        +grant(customerId, isbn, orderId)
-        +downloadLink(customerId, isbn, deviceId) String
-    }
-    class CatalogService {
-        +edition(isbn) Edition
-        +lowestPriceSince(isbn, since) Money
-    }
-    class Work {
-        <<record>>
-        title
-        authors
-    }
-    class Edition {
-        <<record>>
-        isbn
-        format
-        price
-        releaseDate
-    }
-    class SearchIndex {
-        +refresh() long
-        +search(query) SearchResult
-    }
-    class PaymentGateway {
-        <<interface>>
-        +charge(key, customerId, amount) Charge
-        +undo(chargeKey)
-        +refund(key, chargeId, amount)
-    }
-    OrderService "1" o-- "*" Order
-    Order "1" *-- "*" OrderLine
-    OrderService "1" *-- "*" Shelf
-    OrderService --> Library
-    OrderService --> CatalogService
-    OrderService --> PaymentGateway
-    CatalogService "1" o-- "*" Work
-    CatalogService "1" o-- "*" Edition
-    Edition "*" --> "1" Work : workId
-    SearchIndex --> CatalogService
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `Work` is the book as it was written, `Edition` is one form of it that you can buy, with its own ISBN and price.
 - `OrderService` sells. An `Order` has one `OrderLine` for each edition, and each line goes its own way: the e-book is delivered at once, the paperback next week.
@@ -136,26 +66,7 @@ classDiagram
 
 One order can hold an e-book, a paperback from the shelf and a book that comes out in March. "Shipped" or "cancelled" is true for one of them, not for the order. So each line has its own status, and can be cancelled and refunded on its own.
 
-```mermaid
-stateDiagram-v2
-    [*] --> READY_TO_SHIP : copy in stock
-    [*] --> BACKORDERED : sold out
-    [*] --> PREORDERED : not released
-    [*] --> DELIVERED : e-book
-    PREORDERED --> CHARGING : release day
-    CHARGING --> PREORDERED : no answer
-    CHARGING --> READY_TO_SHIP : paid
-    CHARGING --> BACKORDERED : paid, sold out
-    CHARGING --> DELIVERED : paid e-book
-    CHARGING --> CANCELLED : declined
-    BACKORDERED --> READY_TO_SHIP : copies arrive
-    READY_TO_SHIP --> SHIPPED : ship
-    SHIPPED --> DELIVERED : deliver
-    PREORDERED --> CANCELLED : cancel
-    BACKORDERED --> CANCELLED : cancel
-    READY_TO_SHIP --> CANCELLED : cancel
-    DELIVERED --> REFUNDED : e-book returned
-```
+<img src="images/diagrams/readme-02-the-status-belongs-to-the-line-not-to-the-order.jpg" width="699" alt="The status belongs to the line, not to the order">
 
 ### Waiting customers come first, always
 
@@ -183,27 +94,7 @@ An `undo` or a refund can fail as well. That is why it is noted first. The cance
 
 An order for a paperback and an e-book:
 
-```mermaid
-sequenceDiagram
-    actor C as Customer
-    participant O as OrderService
-    participant L as Library
-    participant S as Shelf
-    participant P as PaymentGateway
-    C->>O: checkout(key, cart)
-    O->>L: claim the e-book
-    O->>S: set one paperback aside
-    O->>P: charge(books + tax + shipping)
-    alt paid
-        P-->>O: approved
-        O->>L: grant the e-book
-        O-->>C: order, e-book DELIVERED, paperback READY_TO_SHIP
-    else declined, or no answer
-        O->>S: give the paperback back
-        O->>L: release the claim
-        O-->>C: error, nothing is kept
-    end
-```
+<img src="images/diagrams/readme-03-how-an-order-flows.jpg" width="1000" alt="How an order flows">
 
 Later the warehouse calls `ship`, and the copy leaves the shelf. No lock is held while the provider works, because that can take seconds.
 

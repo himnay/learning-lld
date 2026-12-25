@@ -1,0 +1,55 @@
+classDiagram
+    direction LR
+    class FoodDeliveryService {
+        +search(at, cuisine) List~RestaurantResult~
+        +checkout(customerId, dropoff, couponCode, tip) Quote
+        +placeOrder(customerId, quoteId, idempotencyKey) Order
+        +acceptOrder(restaurantId, orderId, prepTime)
+        +acceptOffer(partnerId, orderId)
+        +deliver(partnerId, orderId)
+        +cancel(customerId, orderId, acceptedFee) Money
+        +processTimeouts()
+    }
+    class Quote {
+        <<record>>
+        lines
+        price
+        expiresAt
+    }
+    class Order {
+        lock
+        status
+        partnerId
+        charged
+        +moveTo(next, at, by, note)
+    }
+    class RestaurantCatalog {
+        +search(at, cuisine, now, travel) List~RestaurantResult~
+    }
+    class DispatchService {
+        +request(request, excludedPartners) Optional~Offer~
+        +accept(partnerId, orderId)
+        +decline(partnerId, orderId)
+        +expireOffers() int
+    }
+    class DeliveryPartner {
+        state
+    }
+    class AssignmentStrategy {
+        <<interface>>
+        +rank(request, candidates, now) List~Candidate~
+    }
+    class PaymentGateway {
+        <<interface>>
+        +authorize(idempotencyKey, customerId, amount) Authorization
+        +capture(authorizationId, amount)
+        +voidAuthorization(authorizationId)
+        +refund(idempotencyKey, authorizationId, amount)
+    }
+    FoodDeliveryService ..> Quote
+    FoodDeliveryService "1" o-- "*" Order
+    FoodDeliveryService --> RestaurantCatalog
+    FoodDeliveryService --> DispatchService
+    FoodDeliveryService --> PaymentGateway
+    DispatchService "1" o-- "*" DeliveryPartner
+    DispatchService --> AssignmentStrategy

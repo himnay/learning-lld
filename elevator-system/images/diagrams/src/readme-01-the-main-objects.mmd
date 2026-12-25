@@ -1,0 +1,36 @@
+classDiagram
+    class ElevatorController {
+        -List~ElevatorCar~ cars
+        -Deque~HallCall~ unassigned
+        +requestElevator(floor, direction) Optional~ElevatorCar~
+        +selectFloor(carId, floor)
+        +step()
+        +takeOutOfService(carId)
+        +activateFireRecall(lobbyFloor)
+    }
+    class DispatchStrategy {
+        <<interface>>
+        +select(candidates, call) Optional~ElevatorCar~
+    }
+    class ElevatorCar {
+        -ElevatorStatus status
+        -Set~HallCall~ pendingHallCalls
+        -int load
+        +assignHallCall(call)
+        +addCarCall(floor)
+        +estimateTicksTo(call) int
+        +step()
+    }
+    class LookStops {
+        -int floor
+        -Direction direction
+        -NavigableSet~Integer~ upStops
+        -NavigableSet~Integer~ downStops
+        +tick() TickResult
+        +copy() LookStops
+    }
+    ElevatorController --> DispatchStrategy : asks which car
+    ElevatorController o-- ElevatorCar
+    ElevatorCar *-- LookStops
+    DispatchStrategy <|.. EtaDispatchStrategy
+    DispatchStrategy <|.. RoundRobinStrategy

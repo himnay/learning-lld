@@ -1,0 +1,44 @@
+classDiagram
+    class CartService {
+        +addItem(cartId, sku, quantity, requestId) Cart
+        +updateQuantity(cartId, expectedVersion, sku, quantity) Cart
+        +applyCoupon(cartId, code) Cart
+        +mergeGuestCart(guestCartId, customerId) MergeResult
+        +price(cartId) PricedCart
+    }
+    class CheckoutService {
+        +checkout(request) Order
+    }
+    class Cart {
+        version
+        lines
+        coupons
+        status
+    }
+    class CartStore {
+        +replace(expected, updated) boolean
+        +replaceBoth(expectedA, updatedA, expectedB, updatedB) boolean
+    }
+    class PricingEngine {
+        +price(cartId, cartVersion, items, codes, customer, now) PricedCart
+    }
+    class Promotion {
+        <<interface>>
+        +label() String
+        +scope() Scope
+    }
+    class CouponBook {
+        +redeem(coupon, customerId, orderId) Optional~String~
+        +release(coupon, orderId)
+    }
+    class Catalog {
+        +take(units) Optional~Shortage~
+        +giveBack(units)
+    }
+    CheckoutService --> CartService
+    CheckoutService --> CouponBook
+    CheckoutService --> Catalog
+    CartService --> CartStore
+    CartService --> PricingEngine
+    CartStore *-- Cart
+    PricingEngine --> Promotion

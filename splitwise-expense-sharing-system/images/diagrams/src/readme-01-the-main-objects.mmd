@@ -1,0 +1,39 @@
+classDiagram
+    class SplitwiseService {
+        +addExpense(request) Expense
+        +deleteExpense(groupId, expenseId) Expense
+        +settleUp(key, groupId, from, to, amount) Expense
+        +suggestedSettlements(groupId) List~Transaction~
+    }
+    class GroupLedger {
+        members
+        entries
+        lock
+        append(entry, key, request)
+    }
+    class Expense {
+        paidBy
+        amount
+        splits
+        kind
+        reversalOf
+    }
+    class BalanceSheet {
+        owes
+        +apply(entry)
+        +netBalances() Map
+        +replay(ledger) BalanceSheet
+    }
+    class SplitStrategy {
+        <<interface>>
+        +split(total, participants) List~Split~
+    }
+    class DebtSimplifier {
+        <<interface>>
+        +simplify(netBalances) List~Transaction~
+    }
+    SplitwiseService *-- GroupLedger
+    SplitwiseService --> SplitStrategy
+    SplitwiseService --> DebtSimplifier
+    GroupLedger *-- Expense
+    GroupLedger *-- BalanceSheet

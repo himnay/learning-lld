@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant C as DriveClient
+    participant D as DriveService
+    participant Q as QuotaLedger
+    participant S as ChunkStore
+    C->>C: cut into chunks, hash each
+    C->>D: startUpload(folder, "holiday.mov", hashes and sizes)
+    D->>Q: reserve(full size)
+    D->>S: pin(chunks this person sent before)
+    D-->>C: UploadPlan: session S7, missing chunks
+    loop each missing chunk
+        C->>D: uploadChunk(S7, bytes)
+        D->>S: storeAndPin(bytes)
+    end
+    C->>D: commit(S7)
+    Note over D: tree lock: check access again, add the file
+    D->>Q: settle(reservation becomes use)
+    D->>S: addReference, then unpin
+    D-->>C: CREATED, version 1

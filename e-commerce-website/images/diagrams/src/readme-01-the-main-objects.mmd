@@ -1,0 +1,45 @@
+classDiagram
+    direction TB
+    class CheckoutService {
+        +checkout(request) CheckoutResult
+        +recover() int
+    }
+    class InventoryService {
+        +reserve(id, lines, shipTo, hold, pending) ReservationView
+        +renew(id, hold) ReservationView
+        +commit(id) ReservationView
+        +release(id) boolean
+        +expireReservations() int
+    }
+    class AllocationStrategy {
+        <<interface>>
+        +allocate(lines, stock, shipTo) Optional~List~
+    }
+    class PaymentGateway {
+        <<interface>>
+        +authorize(key, customerId, amount) Authorization
+        +capture(key, authorizationId, amount) Capture
+        +voidAuthorization(key, authorizationId)
+    }
+    class OrderService {
+        +place(placed) OrderView
+        +ship(shipmentId, tracking) ShipmentView
+        +cancel(orderId, sku, quantity) OrderView
+    }
+    class FlashSaleService {
+        +claim(saleId, customerId) ClaimView
+    }
+    class Outbox {
+        +append(aggregateId, version, payload) OutboxEvent
+    }
+    CheckoutService --> InventoryService
+    CheckoutService --> PaymentGateway
+    CheckoutService --> OrderService
+    CheckoutService --> FlashSaleService
+    InventoryService --> AllocationStrategy
+    OrderService --> InventoryService
+    OrderService --> Outbox
+    Outbox --> OutboxRelay : read by
+    OutboxRelay --> Inbox : delivers to each
+    Inbox --> PaymentHandler
+    Inbox --> NotificationHandler

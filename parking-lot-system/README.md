@@ -40,51 +40,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    class ParkingLot {
-        +park(vehicle) Ticket
-        +quote(ticketId) BigDecimal
-        +checkout(ticketId, mode) Receipt
-        +checkoutLostTicket(licensePlate, mode) Receipt
-        +updatePricingStrategy(next) int
-    }
-    class ParkingFloor {
-        -Map freeSpots
-        +claimNearest(type, vehicle) Optional~ParkingSpot~
-        +release(spot, vehicle)
-    }
-    class ParkingSpot {
-        -AtomicReference~Vehicle~ occupant
-        +tryOccupy(vehicle) boolean
-        +release(expected)
-    }
-    class Ticket {
-        spot
-        entryTime
-        tariffVersion
-        status
-    }
-    class SpotAllocationStrategy {
-        <<interface>>
-        +allocate(floors, vehicle) Optional~ParkingSpot~
-    }
-    class PricingStrategy {
-        <<interface>>
-        +calculateFee(vehicleType, entryTime, exitTime) BigDecimal
-    }
-    class PaymentProcessor {
-        <<interface>>
-        +pay(idempotencyKey, amount) PaymentResult
-    }
-    ParkingLot *-- ParkingFloor
-    ParkingFloor *-- ParkingSpot
-    ParkingLot *-- Ticket
-    Ticket --> ParkingSpot
-    ParkingLot --> SpotAllocationStrategy
-    ParkingLot --> PricingStrategy
-    ParkingLot --> PaymentProcessor
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `ParkingLot` is the only object the gates talk to. `EntranceGate` and `ExitGate` just pass calls on to it.
 - `ParkingFloor` owns its bays and the lists of free ones. `ParkingSpot` is one bay and knows who stands in it.
@@ -112,14 +68,7 @@ A plain `synchronized park()` is also correct and a fine first answer. But then 
 
 ### Paying is a small state machine
 
-```mermaid
-stateDiagram-v2
-    [*] --> ACTIVE : park
-    ACTIVE --> PROCESSING : checkout
-    PROCESSING --> PAID : payment accepted
-    PROCESSING --> ACTIVE : declined, or no answer
-    PAID --> [*]
-```
+<img src="images/diagrams/readme-02-paying-is-a-small-state-machine.jpg" width="348" alt="Paying is a small state machine">
 
 Only one gate can move a ticket from `ACTIVE` to `PROCESSING`. A second exit is told that the ticket is being processed. Once it is `PAID`, asking again returns the same receipt.
 
@@ -132,26 +81,7 @@ Prices change at noon, but a car that came at nine agreed to the morning's price
 <a id="4-how-a-visit-flows"></a>
 ## 4. <a name="h-04-how-a-visit-flows"><img src="images/icons/heading/README/04-how-a-visit-flows.svg" height="36" align="middle" alt="How a visit flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor D as Driver
-    participant L as ParkingLot
-    participant F as ParkingFloor
-    participant P as PaymentProcessor
-    D->>L: park(KA-01, CAR)
-    L->>F: claimNearest(COMPACT, KA-01)
-    F-->>L: bay F0-C1, off the free list
-    Note over L: register the plate
-    L-->>D: ticket T-1
-    Note over D,L: 2 hours 30 minutes later
-    D->>L: checkout(T-1, CARD)
-    Note over L: T-1 is PROCESSING, 3 hours cost 60.00
-    L->>P: pay(T-1, 60.00)
-    P-->>L: accepted
-    Note over L: T-1 is PAID
-    L->>F: release(F0-C1)
-    L-->>D: receipt, barrier opens
-```
+<img src="images/diagrams/readme-03-how-a-visit-flows.jpg" width="1000" alt="How a visit flows">
 
 If the allocation finds no compact bay, it tries a large one, and then gives up with a `ParkingFullException`. After entry and exit the lot tells its listeners, for example the `DisplayBoard`.
 

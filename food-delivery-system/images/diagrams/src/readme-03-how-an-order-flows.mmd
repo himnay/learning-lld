@@ -1,0 +1,21 @@
+sequenceDiagram
+    actor C as Customer
+    participant S as FoodDeliveryService
+    participant P as PaymentGateway
+    participant D as DispatchService
+    actor R as Partner
+    C->>S: checkout(dropoff)
+    S-->>C: Quote q7: 25.58, valid 5 minutes
+    C->>S: placeOrder(q7, "tap-1")
+    Note over S: use up the quote, reserve dishes, count the coupon
+    S->>P: authorize("q7", 25.58)
+    P-->>S: approved
+    S-->>C: order PLACED
+    Note over S: the restaurant calls acceptOrder: ACCEPTED
+    S->>D: request(pickup, food ready at)
+    D->>R: offer, 30 seconds
+    R->>S: acceptOffer
+    Note over S: markReady: READY, then pickUp: PICKED_UP
+    R->>S: deliver
+    Note over S: DELIVERED, 25.58 owed
+    S->>P: capture(25.58)

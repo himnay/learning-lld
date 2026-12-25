@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor C as Customer
+    participant A as Atm
+    participant D as CashDispenser
+    participant B as Bank
+    Note over C,B: card inserted, PIN accepted
+    C->>A: withdraw(checking, 100)
+    A->>D: plan(100)
+    D-->>A: 2 x 50
+    A->>B: authorizeWithdrawal(ATM-7-000001, 100)
+    Note over B: check daily limit and balance, hold 100
+    B-->>A: approved
+    A-->>C: please take your card
+    C->>A: takeCard()
+    A->>D: dispense(2 x 50)
+    A-->>C: please take your cash
+    C->>A: takeCash()
+    A->>B: completeWithdrawal(ATM-7-000001, 100)
+    Note over B: release the hold, charge 100
+    A-->>C: thank you, receipt

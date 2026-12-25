@@ -1,0 +1,44 @@
+classDiagram
+    class PostService {
+        +publish(draft) Post
+        +repost(user, postId) Post
+        +like(user, postId) boolean
+        +delete(user, postId) boolean
+    }
+    class SocialGraph {
+        +follow(follower, followee) FollowResult
+        +block(blocker, target)
+        +follows(follower, followee) boolean
+        +isCelebrity(handle) boolean
+    }
+    class FeedService {
+        +latest(user, cursor, limit) FeedPage
+        +top(user, cursor, limit) FeedPage
+        +profile(viewer, author, cursor, limit) FeedPage
+    }
+    class Visibility {
+        +canSee(viewer, post) boolean
+        +canReply(user, parent) boolean
+    }
+    class PostStore {
+        +outbox(author) NavigableMap
+        +pulledOutbox(author) NavigableMap
+    }
+    class Timeline {
+        ids
+        stale
+    }
+    class PostListener {
+        <<interface>>
+        +published(post)
+        +liked(user, post)
+        +deleted(post)
+    }
+    PostService --> PostStore
+    PostService --> Visibility
+    PostService --> PostListener
+    PostListener <|.. FeedService
+    FeedService *-- Timeline
+    FeedService --> PostStore
+    FeedService --> Visibility
+    Visibility --> SocialGraph

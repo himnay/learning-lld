@@ -46,63 +46,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class HotelService {
-        +search(stay, guests, roomsWanted) List~Offer~
-        +hold(request) Booking
-        +confirm(bookingId, cardToken) Booking
-        +cancel(bookingId) Cancellation
-        +checkIn(bookingId) CheckInResult
-        +checkOut(bookingId) Receipt
-        +runNightAudit() AuditReport
-    }
-    class Booking {
-        lock
-        status
-        quote
-        roomNumber
-    }
-    class Folio {
-        +balance() Money
-        +entries() List~Entry~
-    }
-    class RoomInventory {
-        lock
-        sold
-        outOfOrder
-        +tryReserve(stay) boolean
-        +release(stay)
-        +move(from, to) boolean
-    }
-    class Room {
-        state
-        +occupy(bookingId) boolean
-        +vacate(bookingId) boolean
-    }
-    class PricingEngine {
-        +price(type, stay, plan, occupancy) Quote
-    }
-    class PricingRule {
-        <<interface>>
-        +apply(night, rate) Money
-    }
-    class PaymentGateway {
-        <<interface>>
-        +authorize(idempotencyKey, cardToken, amount) String
-        +capture(authorizationId, amount)
-        +charge(idempotencyKey, cardToken, amount) String
-        +refund(idempotencyKey, paymentId, amount)
-    }
-    HotelService "1" o-- "*" Booking
-    Booking "1" *-- "1" Folio
-    HotelService "1" o-- "*" RoomInventory
-    HotelService "1" o-- "*" Room
-    HotelService --> PricingEngine
-    PricingEngine --> PricingRule
-    HotelService --> PaymentGateway
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `HotelService` is the front desk: every request goes through it.
 - `Booking` is one room for one stay. It keeps the `Quote`, the price of each night that the guest agreed to.
@@ -133,23 +77,7 @@ Overbooking becomes simple too. With 10 rooms and an allowance of 10%, the limit
 
 Typing in a card takes a minute. Without a hold, two guests could pay for the last room. So `hold` takes the nights and fixes the price for ten minutes, and `confirm` pays. A job, `expireHolds`, puts forgotten holds back on sale every minute.
 
-```mermaid
-stateDiagram-v2
-    [*] --> HELD : hold
-    HELD --> CONFIRMED : confirm
-    HELD --> EXPIRED : 10 minutes over
-    HELD --> CANCELLED : cancel
-    CONFIRMED --> CHECKED_IN : checkIn
-    CONFIRMED --> CANCELLED : cancel
-    CONFIRMED --> NO_SHOW : night audit
-    CONFIRMED --> RELOCATED : no room left
-    CHECKED_IN --> CHECKED_OUT : checkOut
-    EXPIRED --> [*]
-    CANCELLED --> [*]
-    NO_SHOW --> [*]
-    RELOCATED --> [*]
-    CHECKED_OUT --> [*]
-```
+<img src="images/diagrams/readme-02-hold-then-pay.jpg" width="855" alt="Hold, then pay">
 
 With the flexible rate nothing is paid yet. The card is only *authorised* for the first night, which is the most that a late cancellation or a guest who doesn't come can cost.
 
@@ -176,28 +104,7 @@ The report of the night audit says how many payments are still open, so nobody h
 
 Mira books a Double with the flexible rate for 242.00:
 
-```mermaid
-sequenceDiagram
-    actor G as Guest
-    participant H as HotelService
-    participant I as RoomInventory
-    participant P as PaymentGateway
-    G->>H: hold(key, DBL, 5th to 7th, FLEXIBLE)
-    H->>I: tryReserve(5th to 7th)
-    I-->>H: true
-    H-->>G: B1001 HELD, 242.00, 10 minutes
-    G->>H: confirm(B1001, card)
-    H->>P: authorize("B1001/payment-1", card, 110.00)
-    H-->>G: CONFIRMED
-    G->>H: checkIn(B1001)
-    Note over H: a clean Double is occupied: room 102
-    H-->>G: CheckedIn(102)
-    Note over H: runNightAudit posts each night to the folio
-    G->>H: checkOut(B1001)
-    H->>P: charge("B1001/payment-2", card, 242.00)
-    Note over H: release the card hold, room 102 needs cleaning
-    H-->>G: Receipt
-```
+<img src="images/diagrams/readme-03-how-a-stay-flows.jpg" width="1000" alt="How a stay flows">
 
 - **If the hold has expired,** `confirm` refuses, even if the job hasn't run yet.
 - **If the card is declined at check-out,** nothing has changed. The guest is still checked in and can use another card.

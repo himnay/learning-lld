@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant A as Alice's phone
+    participant S as ChatService
+    participant C as Conversation
+    participant P as Bob's phone
+    participant L as Bob's laptop
+    A->>S: send(clientMessageId "a-17", "Hi")
+    rect rgba(76, 157, 255, 0.14)
+        Note over S,C: under the conversation lock
+        S->>C: member? id seen? blocked?
+        S->>C: append MessagePosted as seq 42
+    end
+    S->>P: push MessagePosted 42
+    P->>S: ack 42
+    S->>A: DeliveryReceipt up to 42
+    S->>L: push MessagePosted 42
+    S-->>A: Message with seq 42
+    P->>S: markRead 42
+    S->>A: ReadReceipt up to 42
+    S->>L: ReadReceipt up to 42

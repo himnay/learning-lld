@@ -43,66 +43,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class ReservationService {
-        +search(request) List~Itinerary~
-        +book(request) BookingView
-        +pay(locator) BookingView
-        +cancel(locator) BookingView
-        +selectSeat(locator, flightId, passengerId, seatCode) BookingView
-        +joinWaitlist(request, fareClass) BookingView
-        +expireHolds() int
-    }
-    class DepartureControl {
-        +checkIn(locator, flightId) CheckInResult
-        +closeFlight(flightId) GateReport
-    }
-    class DisruptionService {
-        +cancelFlight(flightId, reason) DisruptionReport
-        +changeAircraft(flightId, replacement) List~String~
-    }
-    class Booking {
-        lock
-        status
-        holdUntil
-    }
-    class Segment {
-        fareClass
-        fares
-        seats
-    }
-    class FlightInventory {
-        lock
-        status
-        seatHolders
-    }
-    class CabinInventory {
-        +available(index, now, departure) int
-        +sell(index, seats)
-        +release(index, seats)
-    }
-    class FareBucket {
-        code
-        price
-        limitPercent
-        refundable
-    }
-    class PaymentGateway {
-        <<interface>>
-        +charge(key, amount) PaymentResult
-        +refund(key, amount)
-    }
-    DepartureControl --> ReservationService
-    DisruptionService --> ReservationService
-    ReservationService --> PaymentGateway
-    ReservationService "1" o-- "*" Booking
-    Booking "1" *-- "1..8" Segment
-    Segment --> FlightInventory
-    FlightInventory "1" *-- "2" CabinInventory
-    CabinInventory "1" o-- "*" FareBucket
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="996" alt="The main objects">
 
 - `ReservationService` does everything a traveller asks for.
 - `DepartureControl` is the airport: check-in and the gate. `DisruptionService` handles cancelled flights and aircraft changes.
@@ -119,24 +60,7 @@ classDiagram
 
 If the traveller paid first, the seats could be gone by the time the card is approved. So `book` takes the seats at once and `pay` comes later. A job, `expireHolds`, runs every minute and puts unpaid seats back on sale.
 
-```mermaid
-stateDiagram-v2
-    [*] --> HELD : book
-    [*] --> WAITLISTED : join a waitlist
-    WAITLISTED --> HELD : a seat came free
-    HELD --> PAYMENT_PENDING : pay
-    PAYMENT_PENDING --> HELD : declined
-    PAYMENT_PENDING --> TICKETED : approved
-    PAYMENT_PENDING --> EXPIRED : approved too late to fly, refunded
-    HELD --> EXPIRED : 20 minutes over
-    WAITLISTED --> EXPIRED : class no longer sold
-    HELD --> CANCELLED
-    WAITLISTED --> CANCELLED
-    PAYMENT_PENDING --> CANCELLED : airline cancelled, refunded
-    TICKETED --> CANCELLED
-    EXPIRED --> [*]
-    CANCELLED --> [*]
-```
+<img src="images/diagrams/readme-02-hold-first-then-pay.jpg" width="832" alt="Hold first, then pay">
 
 `PAYMENT_PENDING` solves the hard moment. The provider may take seconds, and the hold could run out in between. But the job only ends bookings that are `HELD`, so a booking that is being paid is safe.
 
@@ -173,29 +97,7 @@ When too many do come, `closeFlight` looks for the mildest way out, in this orde
 
 Two flights, San Francisco to Chicago (201) and Chicago to New York (202):
 
-```mermaid
-sequenceDiagram
-    actor T as Traveller
-    participant R as ReservationService
-    participant A as Flight 201
-    participant B as Flight 202
-    participant P as PaymentGateway
-    T->>R: book(key, 201 and 202, accepts 170.00)
-    R->>A: lock
-    R->>B: lock
-    R->>A: cheapest class with room?
-    R->>B: cheapest class with room?
-    Note over R: both have room, the price is not higher
-    R->>A: sell
-    R->>B: sell
-    Note over A,B: unlock both
-    R-->>T: HELD for 20 minutes
-    T->>R: pay(locator)
-    Note over R: PAYMENT_PENDING, no lock held
-    R->>P: charge("pay-ABC234-1", 170.00)
-    P-->>R: approved
-    R-->>T: TICKETED, one ticket number each
-```
+<img src="images/diagrams/readme-03-how-a-booking-flows.jpg" width="1000" alt="How a booking flows">
 
 - **If one flight is full**, nothing is sold on the other. The locks are released and the traveller learns which flight it was.
 - **If the price went up** since the search, `book` refuses with a `PriceChangedException` that carries the new price. If it went down, the traveller pays less.

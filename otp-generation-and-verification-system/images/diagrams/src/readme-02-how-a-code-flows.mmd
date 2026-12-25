@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor U as User
+    participant S as CodeService
+    participant L as SlidingWindowLimiter
+    participant C as Courier
+    participant P as Provider
+    U->>S: send(SMS, +44 7700 900123, LOGIN)
+    S->>L: reserve a slot per address, network, country
+    L-->>S: granted
+    Note over S: draw the code, keep only its hash
+    S->>C: dispatch(message)
+    S-->>U: challenge id, "sent to +44 ••••••••23"
+    C->>P: deliver(text)
+    P-->>U: 368391
+    U->>S: verify(challenge id, LOGIN, 368392)
+    S-->>U: WRONG_CODE, 4 tries left
+    U->>S: verify(challenge id, LOGIN, 368391)
+    Note over S: hash again, compare, mark as used
+    S-->>U: VERIFIED

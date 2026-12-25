@@ -1,0 +1,22 @@
+sequenceDiagram
+    actor P as Passenger
+    participant C as ElevatorController
+    participant S as EtaDispatchStrategy
+    participant A as Car A
+    participant B as Car B
+    P->>C: requestElevator(5, UP)
+    Note over C: no car has this call yet
+    C->>S: select([A, B], 5 UP)
+    S->>A: estimateTicksTo(5 UP)
+    A-->>S: 2
+    S->>B: estimateTicksTo(5 UP)
+    B-->>S: 4
+    S-->>C: A
+    C->>A: assignHallCall(5 UP)
+    C-->>P: car A is coming
+    loop each tick, until A is at floor 5
+        C->>A: step()
+    end
+    A-->>P: onDoorsOpened(A, 5)
+    P->>C: selectFloor(A, 8)
+    C->>A: addCarCall(8)

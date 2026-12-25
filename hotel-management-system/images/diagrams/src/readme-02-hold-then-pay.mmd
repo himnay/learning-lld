@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> HELD : hold
+    HELD --> CONFIRMED : confirm
+    HELD --> EXPIRED : 10 minutes over
+    HELD --> CANCELLED : cancel
+    CONFIRMED --> CHECKED_IN : checkIn
+    CONFIRMED --> CANCELLED : cancel
+    CONFIRMED --> NO_SHOW : night audit
+    CONFIRMED --> RELOCATED : no room left
+    CHECKED_IN --> CHECKED_OUT : checkOut
+    EXPIRED --> [*]
+    CANCELLED --> [*]
+    NO_SHOW --> [*]
+    RELOCATED --> [*]
+    CHECKED_OUT --> [*]

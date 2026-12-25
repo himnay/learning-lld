@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor C as Customer
+    participant O as OrderService
+    participant L as Library
+    participant S as Shelf
+    participant P as PaymentGateway
+    C->>O: checkout(key, cart)
+    O->>L: claim the e-book
+    O->>S: set one paperback aside
+    O->>P: charge(books + tax + shipping)
+    alt paid
+        P-->>O: approved
+        O->>L: grant the e-book
+        O-->>C: order, e-book DELIVERED, paperback READY_TO_SHIP
+    else declined, or no answer
+        O->>S: give the paperback back
+        O->>L: release the claim
+        O-->>C: error, nothing is kept
+    end

@@ -1,0 +1,54 @@
+classDiagram
+    direction TB
+    class DriveService {
+        +startUpload(userId, folderId, name, chunkRefs) UploadPlan
+        +uploadChunk(userId, sessionId, content)
+        +commit(userId, sessionId) UploadResult
+        +download(userId, fileId) byte[]
+        +move(userId, nodeId, newParentId)
+        +share(userId, nodeId, granteeId, role)
+        +changes(userId, cursor, limit) ChangePage
+    }
+    class UploadSession {
+        -Set~ChunkHash~ missing
+        -Set~ChunkHash~ pinned
+        -State state
+    }
+    class Tree {
+        ~roleOf(userId, node) Role
+        ~audience(node) Set~String~
+    }
+    class Node {
+        <<sealed>>
+        -String ownerId
+        -Map~String, Role~ grants
+        -Instant trashedAt
+    }
+    class FileVersion {
+        +int number
+        +List~ChunkHash~ chunks
+        +long size
+    }
+    class ChunkStore {
+        +storeAndPin(content) ChunkHash
+        +addReference(hash)
+        +collectGarbage() int
+    }
+    class QuotaLedger {
+        +reserve(userId, bytes) boolean
+        +settle(userId, reserved, used)
+    }
+    class ChangeLog {
+        +append(nodeId, kind, at, before, after)
+        +since(userId, cursor, limit) ChangePage
+    }
+    DriveService --> UploadSession : open uploads
+    DriveService --> Tree
+    DriveService --> ChunkStore
+    DriveService --> QuotaLedger
+    DriveService --> ChangeLog
+    Tree --> Node
+    Node <|-- Folder
+    Node <|-- FileNode
+    FileNode --> FileVersion
+    FileVersion ..> ChunkStore : names chunks by hash

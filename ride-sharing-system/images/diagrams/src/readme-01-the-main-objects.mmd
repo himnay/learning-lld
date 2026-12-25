@@ -1,0 +1,41 @@
+classDiagram
+    class RideService {
+        +quote(riderId, pickup, dropoff, type) Quote
+        +requestRide(request) Ride
+        +acceptOffer(driverId, rideId) Ride
+        +completeTrip(driverId, rideId) Receipt
+        +cancelRide(riderId, rideId) Cancellation
+        +processTimeouts()
+    }
+    class Ride {
+        status
+        quote
+        pendingOffer
+        receipt
+    }
+    class Driver {
+        -AtomicReference~State~ state
+        +reserve(rideId) boolean
+        +accept(rideId) boolean
+        +release(rideId) boolean
+    }
+    class DriverMatcher {
+        +candidates(pickup, type, radiusKm, excluded, now) List~Candidate~
+    }
+    class DriverIndex {
+        +update(driverId, point)
+        +near(point, radiusKm) Set~String~
+    }
+    class PaymentGateway {
+        <<interface>>
+        +authorize(key, card, amount) String
+        +capture(authorizationId, amount)
+        +voidAuthorization(authorizationId)
+        +charge(key, card, amount) String
+    }
+    RideService *-- Ride
+    RideService *-- Driver
+    RideService --> DriverMatcher
+    RideService --> PaymentGateway
+    DriverMatcher --> DriverIndex
+    Ride --> Driver

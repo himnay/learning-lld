@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> QUEUED : send
+    [*] --> SUPPRESSED : not wanted, no address
+    QUEUED --> SENDING : a worker claims it
+    QUEUED --> CANCELLED : cancel
+    SENDING --> SENT : sent
+    SENDING --> QUEUED : try again later, night, limit reached
+    SENDING --> SUPPRESSED : unwanted
+    SENDING --> FAILED : failed for good
+    SENDING --> DEAD_LETTERED : last try failed
+    DEAD_LETTERED --> QUEUED : redrive
+    SENT --> DELIVERED : receipt
+    SENT --> FAILED : bounced

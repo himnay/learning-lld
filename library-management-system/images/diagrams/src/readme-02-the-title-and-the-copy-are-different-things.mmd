@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> AVAILABLE : addCopy
+    AVAILABLE --> ON_LOAN : checkout
+    ON_LOAN --> AVAILABLE : returned, nobody waits
+    ON_LOAN --> ON_HOLD : returned, someone waits
+    ON_HOLD --> ON_LOAN : checkout by that member
+    ON_HOLD --> AVAILABLE : not collected, nobody else waits
+    AVAILABLE --> LOST : reportLost
+    ON_LOAN --> LOST : reportLost
+    ON_HOLD --> LOST : reportLost
+    LOST --> AVAILABLE : markFound

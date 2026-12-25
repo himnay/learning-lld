@@ -1,0 +1,40 @@
+classDiagram
+    class Atm {
+        -AtmState state
+        -ReentrantLock lock
+        +insertCard(card) Screen
+        +enterPin(pin) Screen
+        +withdraw(accountId, amount) Screen
+        +takeCard() Screen
+        +takeCash() Screen
+        +tick() Optional~Screen~
+    }
+    class AtmState {
+        <<sealed interface>>
+        +withdraw(atm, accountId, amount, acceptedFee) Transition
+        +takeCard(atm) Transition
+        +timeout(atm, now) Optional~Transition~
+    }
+    class CashDispenser {
+        +plan(amount) Optional~Map~
+        +dispense(plan) Map
+        +retract(notes)
+    }
+    class AdviceQueue {
+        ~submit(advice, host, journal) boolean
+        ~flush(host, journal)
+    }
+    class HostGateway {
+        <<interface>>
+        +verifyPin(card, pin) PinCheck
+        +authorizeWithdrawal(txnId, card, accountId, amount, fee)
+        +completeWithdrawal(txnId, card, dispensed)
+        +reverse(txnId, card)
+    }
+    Atm --> AtmState : hands every event to
+    Atm --> CashDispenser
+    Atm --> AdviceQueue
+    Atm --> HostGateway
+    HostGateway <|.. BankNetwork
+    HostGateway <|.. Bank
+    BankNetwork --> HostGateway : routes by card number

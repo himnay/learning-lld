@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> HELD : book
+    [*] --> WAITLISTED : join a waitlist
+    WAITLISTED --> HELD : a seat came free
+    HELD --> PAYMENT_PENDING : pay
+    PAYMENT_PENDING --> HELD : declined
+    PAYMENT_PENDING --> TICKETED : approved
+    PAYMENT_PENDING --> EXPIRED : approved too late to fly, refunded
+    HELD --> EXPIRED : 20 minutes over
+    WAITLISTED --> EXPIRED : class no longer sold
+    HELD --> CANCELLED
+    WAITLISTED --> CANCELLED
+    PAYMENT_PENDING --> CANCELLED : airline cancelled, refunded
+    TICKETED --> CANCELLED
+    EXPIRED --> [*]
+    CANCELLED --> [*]

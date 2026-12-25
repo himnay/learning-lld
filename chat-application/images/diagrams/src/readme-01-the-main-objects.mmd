@@ -1,0 +1,38 @@
+classDiagram
+    class ChatService {
+        +send(senderId, conversationId, clientMessageId, text) Message
+        +edit(userId, conversationId, seq, newText) Message
+        +delete(userId, conversationId, seq) boolean
+        +sync(userId, deviceId, limit) SyncResult
+        +ack(userId, deviceId, conversationId, upToSeq)
+        +markRead(userId, conversationId, upToSeq)
+    }
+    class Conversation {
+        ReentrantLock lock
+        -List~ConversationEvent~ log
+        -Map readUpTo
+        -Map deliveredUpTo
+    }
+    class Membership {
+        Role role
+        long visibleFromSeq
+        long leftSeq
+    }
+    class Device {
+        Map cursors
+        AtomicReference~EventSink~ sink
+    }
+    class ConversationEvent {
+        <<sealed>>
+        seq() long
+    }
+    class EventSink {
+        <<interface>>
+        +push(event)
+    }
+    ChatService *-- Conversation
+    ChatService *-- Device
+    Conversation *-- Membership
+    Conversation *-- ConversationEvent
+    Device --> EventSink
+    EventSink <|.. ChatClient

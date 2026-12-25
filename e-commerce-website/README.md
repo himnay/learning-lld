@@ -42,53 +42,7 @@ Assumptions to agree on first:
 <a id="2-the-main-objects"></a>
 ## 2. <a name="h-02-the-main-objects"><img src="images/icons/heading/README/02-the-main-objects.svg" height="36" align="middle" alt="The main objects"></a>
 
-```mermaid
-classDiagram
-    direction LR
-    class CheckoutService {
-        +checkout(request) CheckoutResult
-        +recover() int
-    }
-    class InventoryService {
-        +reserve(id, lines, shipTo, hold, pending) ReservationView
-        +renew(id, hold) ReservationView
-        +commit(id) ReservationView
-        +release(id) boolean
-        +expireReservations() int
-    }
-    class AllocationStrategy {
-        <<interface>>
-        +allocate(lines, stock, shipTo) Optional~List~
-    }
-    class PaymentGateway {
-        <<interface>>
-        +authorize(key, customerId, amount) Authorization
-        +capture(key, authorizationId, amount) Capture
-        +voidAuthorization(key, authorizationId)
-    }
-    class OrderService {
-        +place(placed) OrderView
-        +ship(shipmentId, tracking) ShipmentView
-        +cancel(orderId, sku, quantity) OrderView
-    }
-    class FlashSaleService {
-        +claim(saleId, customerId) ClaimView
-    }
-    class Outbox {
-        +append(aggregateId, version, payload) OutboxEvent
-    }
-    CheckoutService --> InventoryService
-    CheckoutService --> PaymentGateway
-    CheckoutService --> OrderService
-    CheckoutService --> FlashSaleService
-    InventoryService --> AllocationStrategy
-    OrderService --> InventoryService
-    OrderService --> Outbox
-    Outbox --> OutboxRelay : read by
-    OutboxRelay --> Inbox : delivers to each
-    Inbox --> PaymentHandler
-    Inbox --> NotificationHandler
-```
+<img src="images/diagrams/readme-01-the-main-objects.jpg" width="1000" alt="The main objects">
 
 - `CheckoutService` runs one saga per checkout and remembers how far it got.
 - `InventoryService` knows for each product and warehouse how many units are on hand and how many of them are reserved.
@@ -110,21 +64,7 @@ A reservation covers the whole cart or nothing. If something is short, the refus
 
 ### Checkout is a saga
 
-```mermaid
-stateDiagram-v2
-    [*] --> STARTED
-    STARTED --> RESERVED : stock held
-    RESERVED --> AUTHORIZING : about to ask the card provider
-    AUTHORIZING --> AUTHORIZED : card approved
-    AUTHORIZED --> CONFIRMED : order placed
-    STARTED --> COMPENSATING : price rose, out of stock or crashed
-    RESERVED --> COMPENSATING : crashed here, undone by recover
-    AUTHORIZING --> COMPENSATING : declined, or no answer three times
-    AUTHORIZED --> COMPENSATING : stock was sold meanwhile
-    COMPENSATING --> FAILED : stock and card released
-    CONFIRMED --> [*]
-    FAILED --> [*]
-```
+<img src="images/diagrams/readme-02-checkout-is-a-saga.jpg" width="805" alt="Checkout is a saga">
 
 Each state is recorded before the next step begins. After a crash, `recover()` finds checkouts that nobody has moved for a minute, and the state tells it what to do:
 
@@ -145,28 +85,7 @@ An event may arrive twice, so each consumer has an `Inbox` that remembers the la
 <a id="4-how-a-checkout-flows"></a>
 ## 4. <a name="h-04-how-a-checkout-flows"><img src="images/icons/heading/README/04-how-a-checkout-flows.svg" height="36" align="middle" alt="How a checkout flows"></a>
 
-```mermaid
-sequenceDiagram
-    actor S as Shopper
-    participant C as CheckoutService
-    participant I as InventoryService
-    participant P as PaymentGateway
-    participant O as OrderService
-    S->>C: checkout(key k-1, cart, address)
-    Note over C: compare prices
-    C->>I: reserve(k-1, lines, 15 min)
-    I-->>C: held in Newark and Dallas
-    Note over C: RESERVED, then AUTHORIZING
-    C->>P: authorize("auth-k-1", total)
-    P-->>C: approved, AUTH-1
-    Note over C: AUTHORIZED
-    C->>I: commit(k-1)
-    Note over I: the hold no longer expires
-    C->>O: place(order with AUTH-1)
-    Note over O: one parcel per warehouse, OrderPlaced in the outbox
-    O-->>C: O-1001
-    C-->>S: CONFIRMED, order O-1001
-```
+<img src="images/diagrams/readme-03-how-a-checkout-flows.jpg" width="1000" alt="How a checkout flows">
 
 Every call carries the checkout's key, so each step can be repeated: the reservation, the hold on the card and the order all exist once per key.
 
