@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MovieTicketBookingDemo {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         Clock clock = Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC);
         CatalogService catalog = new CatalogService(Duration.ofMinutes(15));
         catalog.addMovie(new Movie("M1", "Interstellar", Duration.ofMinutes(169), "EN"));

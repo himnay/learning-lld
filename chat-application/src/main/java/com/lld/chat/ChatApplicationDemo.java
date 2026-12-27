@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 
 public final class ChatApplicationDemo {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         DemoClock clock = new DemoClock(Instant.parse("2026-06-01T18:00:00Z"));
         ChatService chat = new ChatService(clock, new SnowflakeIdGenerator(1, clock),
                 (userId, message) -> System.out.println("   [push notification to " + userId + "] " + message.text()),

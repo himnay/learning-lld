@@ -63,7 +63,7 @@ public final class RideSharingDemo {
     private Money accountedFor = Money.ZERO;
     private int keys;
 
-    public static void main(String[] args) throws Exception {
+    static void main(String[] args) throws Exception {
         new RideSharingDemo().run();
     }
 

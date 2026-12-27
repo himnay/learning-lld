@@ -107,7 +107,7 @@ public final class AirlineReservationDemo {
     private final String f701 = flight("701", lhr, jfk, LocalDate.of(2026, 12, 27).atTime(11, 0), minutes(480), regional(), "400.00");
     private final String f141 = flight("141", sfo, jfk, LocalDate.of(2026, 12, 28).atTime(8, 0), minutes(330), regional(), "180.00");
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         new AirlineReservationDemo().run();
     }
 

@@ -38,7 +38,7 @@ public final class SocialMediaDemo {
     private SocialMediaDemo() {
     }
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         DemoClock clock = new DemoClock(START);
         HoldingExecutor fanout = new HoldingExecutor();
         Settings settings = Settings.defaults()

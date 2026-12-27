@@ -11,7 +11,7 @@ import java.util.stream.IntStream;
 
 public final class ElevatorSystemDemo {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         List<ElevatorCar> cars = IntStream.rangeClosed(1, 3)
                 .mapToObj(id -> new ElevatorCar(id, 0, 15, (id - 1) * 7, 8, 2))
                 .toList();

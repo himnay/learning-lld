@@ -56,7 +56,7 @@ public final class AtmDemo {
         }
     }
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         DemoClock clock = new DemoClock();
         ZoneId zone = ZoneId.of("Europe/London");
         Bank north = new Bank("North Bank", "400001", clock, zone, new PinHasher(10_000), Money.ofUnits(500));

@@ -64,7 +64,7 @@ public final class FoodDeliveryDemo {
         }
     }
 
-    public static void main(String[] args) throws InterruptedException {
+    static void main(String[] args) throws InterruptedException {
         DemoClock clock = new DemoClock();
         SimulatedPaymentGateway payments = new SimulatedPaymentGateway();
         List<Offer> offers = new CopyOnWriteArrayList<>();

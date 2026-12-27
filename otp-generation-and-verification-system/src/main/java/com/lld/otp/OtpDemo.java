@@ -62,7 +62,7 @@ public final class OtpDemo {
         apps = system.authenticators();
     }
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         OtpDemo demo = new OtpDemo();
         demo.rfcVectors();
         demo.authenticatorSetup();

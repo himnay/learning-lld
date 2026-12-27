@@ -31,7 +31,7 @@ import java.util.Map;
 
 public final class NotificationSystemDemo {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         DemoClock clock = new DemoClock(Instant.parse("2026-06-02T03:30:00Z"));
         TemplateEngine templates = templates();
         UserDirectory users = new UserDirectory();

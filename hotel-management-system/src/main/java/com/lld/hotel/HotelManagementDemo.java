@@ -52,7 +52,7 @@ public final class HotelManagementDemo {
     private HotelManagementDemo() {
     }
 
-    public static void main(String[] args) throws Exception {
+    static void main(String[] args) throws Exception {
         DemoClock clock = new DemoClock("2026-03-02T09:00:00Z"); // Monday; Lisbon is on UTC in March
         SimulatedPaymentGateway payments = new SimulatedPaymentGateway();
         DemoNotifier notifier = new DemoNotifier();

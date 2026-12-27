@@ -50,7 +50,7 @@ public final class FileStorageDemo {
     private final User dana = drive.createUser("Dana", 100_000);
     private final Map<String, String> labels = new HashMap<>();
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         new FileStorageDemo().run();
     }
 

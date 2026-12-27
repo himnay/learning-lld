@@ -99,7 +99,7 @@ public final class ECommerceDemo {
             .build();
     private int sections;
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         new ECommerceDemo().run();
     }
 

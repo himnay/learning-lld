@@ -25,7 +25,7 @@ public final class LibraryManagementDemo {
     private static final String CLEAN_CODE = "978-0132350884";
     private static final String EFFECTIVE_JAVA = "978-0134685991";
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         DemoClock clock = new DemoClock(Instant.parse("2026-03-02T10:00:00Z"));
         LibraryService library = new LibraryService(
                 new PerDayFinePolicy(new BigDecimal("0.50"), 2, new BigDecimal("20.00")),

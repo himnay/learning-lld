@@ -17,7 +17,7 @@ import java.util.List;
 
 public final class SplitwiseDemo {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         SplitwiseService service = new SplitwiseService(SplitStrategyRegistry.withDefaults(),
                 new OptimalDebtSimplifier(16), Clock.systemUTC());
         service.addListener(entry -> System.out.println("  [notify] " + entry.kind() + " " + entry.description()

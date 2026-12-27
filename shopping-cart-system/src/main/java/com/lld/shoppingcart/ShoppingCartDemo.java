@@ -66,7 +66,7 @@ public final class ShoppingCartDemo {
         checkout = new CheckoutService(clock, catalog, carts, store, coupons);
     }
 
-    public static void main(String[] args) throws Exception {
+    static void main(String[] args) throws Exception {
         new ShoppingCartDemo().run();
     }
 

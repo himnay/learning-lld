@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ParkingLotDemo {
 
-    public static void main(String[] args) throws InterruptedException {
+    static void main(String[] args) throws InterruptedException {
         DemoClock clock = new DemoClock(Instant.parse("2026-01-05T08:00:00Z"));
         List<ParkingFloor> floors = List.of(
                 ParkingFloor.of(0, Map.of(SpotType.MOTORCYCLE, 2, SpotType.COMPACT, 4, SpotType.LARGE, 1, SpotType.EV, 1)),

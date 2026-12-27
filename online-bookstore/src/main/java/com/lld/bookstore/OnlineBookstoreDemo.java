@@ -70,7 +70,7 @@ public final class OnlineBookstoreDemo {
     private final Bookstore store = new Bookstore(clock, ZoneOffset.UTC, payments, notifier, new Random(7));
     private final AtomicInteger keys = new AtomicInteger();
 
-    public static void main(String[] args) throws Exception {
+    static void main(String[] args) throws Exception {
         new OnlineBookstoreDemo().run();
     }
 
