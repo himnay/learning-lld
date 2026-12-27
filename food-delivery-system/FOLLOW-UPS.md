@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Search, cart and checkout**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (a restaurant is closed, paused or too far away?, it is open from 18:00 to 02:00?, the customer adds a dish from another restaurant?, a price changes after checkout?, a dish is added to the cart …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | a restaurant is closed, paused or too far away? | It isn't listed | `searchListsOnlyOpenRestaurantsThatDeliverHereFastestFirst` |
@@ -27,7 +32,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a dish is added to the cart after checkout? | It isn't part of the order and stays in the cart | `dishesAddedAfterCheckoutAreNotOrderedAndStayInTheCart` |
 | someone opens two checkouts with a first-order coupon? | It works once | `aFirstOrderCouponWorksOnce` |
 
+</details>
+
 **Placing the order and paying**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="719" alt="Table: What if..., Then, Test (the customer taps five times?, the card is declined?, the app uses an old key for a new checkout after a failure?, the provider is down at delivery?, the provider's answer to a …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -39,7 +50,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the answer to a refund is lost? | Sent again with the same key. The customer gets the money once | `aRefundWhoseAnswerWasLostIsPaidOnce` |
 | one payment or push message fails in the timer? | The other orders are still handled | `oneFailureDoesNotStopTheTimer` |
 
+</details>
+
 **Restaurant and partner**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="977" alt="Table: What if..., Then, Test (the restaurant never answers?, partners decline or don't answer?, the partner has a flat tyre?, someone who declined is free when the order is handed back?, a partner goes offline with …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -51,7 +68,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the order is cancelled while a partner has it? | The offer is withdrawn or the partner is free again | `cancellingOrRejectingAnOrderWithdrawsItsOfferAndFreesItsPartner` |
 | the wrong partner or restaurant sends an update? | Refused | `onlyTheAssignedPartnerCanPickUpOnlyOnceTheFoodIsReadyAndOnlyTheRightRestaurantUpdatesIt` |
 
+</details>
+
 **After the delivery**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="860" alt="Table: What if..., Then, Test (the customer keeps the tracking page open?, a dish is missing and a coupon was used?, they report it before the card was charged?, they rate twice?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -59,6 +82,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a dish is missing and a coupon was used? | They get back what they paid for it, with tax, once per portion and within two hours | `missingDishesAreRefundedAtWhatWasPaidForThemOnceAndOnlySoonAfterDelivery` |
 | they report it before the card was charged? | "Please try again shortly". Otherwise the refund would be limited to zero | `aMissingItemClaimRacingTheDeliveryIsEitherRefusedOrRefundedInFullNeverSwallowed` |
 | they rate twice? | Refused | `ratingsAreAcceptedOncePerDeliveredOrderAndUpdateBothAverages` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -71,6 +96,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Fixed price for five minutes, Hold, then take, Status first, money after it, Payments under the order's lock, One partner at a time, Look for a partner when the restaurant …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Fixed price for five minutes | Calculating again at placement | The customer pays what they saw | The company pays if the fee rises in between |
@@ -83,6 +113,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Compare-and-set for partners | A lock per partner | Nothing is locked while candidates are ranked | A loser has to try the next one |
 | A grid of equal cells | Geohash, quadtree or H3 | About 120 lines | Wasteful where a city is dense and the country is empty |
 | Extra fee in steps, at most double | A smooth curve | Doesn't change with every refresh, and is easy to explain | Reacts late to a sudden rush |
+
+</details>
 
 **What it costs to run.** A search looks at the restaurants or partners in the cells nearby. Placing an order looks at each dish once. `processTimeouts` and the first-order check go through all orders; a database would use an index.
 

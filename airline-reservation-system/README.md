@@ -70,12 +70,19 @@ If the provider doesn't answer at all, nobody knows whether the card was charged
 
 Someone who books months ahead for a holiday wants a low price. Someone who must fly tomorrow will pay more. So the airline sells the same economy seat in several classes and gives each a limit. On a flight with 16 economy seats:
 
+<img src="images/tables/README/cheap-seats-close-first.webp" width="860" alt="Table: Cheap seats close first (Y, M, K, Q)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Cheap seats close first -->
 | Class | Price | May sell | Sold | Still open |
 |---|---|---|---|---|
 | Y | 240.00 | 16 | 0 | 11 |
 | M | 160.00 | 11 | 0 | 6 |
 | K | 112.00 | 7 | 2 | 2 |
 | Q | 80.00 | 3 | 3 | 0 |
+
+</details>
 
 The limits are *nested*: the 3 seats of Q are part of the 7 of K, which are part of the 11 of M. So a sale in Q also uses up K, M and Y. K has sold 2 seats and Q 3, which leaves K 7 - 5 = 2. This way the airline never turns away a traveller who pays more while it would still sell to one who pays less. `CabinInventory.available` does this sum.
 

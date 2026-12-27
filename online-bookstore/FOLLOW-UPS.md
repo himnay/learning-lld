@@ -19,6 +19,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Buying**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="700" alt="Table: Edge cases (eight people want the last copy?, one book of three is sold out?, the card is declined?, the provider doesn't answer?, the customer clicks twice?, the mail server is down?, the same e-book is …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | eight people want the last copy? | One gets it | `theLastCopyGoesToOneShopper` |
@@ -29,7 +34,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the mail server is down? | The order stands, only the message is missing | `aFailingNotifierDoesNotUndoAnOrder` |
 | the same e-book is bought in two tabs? | One order | `twoTabsCannotBuyTheSameEbook` |
 
+</details>
+
 **Waiting**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (the first in the queue needs two copies and one arrives?, a new customer comes at that moment?, someone orders on release day before the job has run?, the price drops before the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -41,7 +52,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the customer cancels after such a failure? | The charge is undone | `cancellingAfterALostAnswerGivesTheMoneyBack` |
 | the book is withdrawn from sale? | Whoever still waits gets the money back | `aWithdrawnEditionCancelsWhatIsWaiting`, `aWithdrawalDuringALostAnswerCancelsThePreorder` |
 
+</details>
+
 **Cancelling and returning**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="700" alt="Table: What if..., Then, Test (a line is cancelled?, the provider is down just then?, the e-book was already downloaded?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -49,13 +66,21 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the provider is down just then? | The cancellation counts, and the refund follows | `refundsFollowWhenTheProcessorIsBack` |
 | the e-book was already downloaded? | It can't be returned | `anEbookCanBeReturnedUntilDownloaded`, `aReturnAndADownloadCannotBothWin` |
 
+</details>
+
 **E-books**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="700" alt="Table: What if..., Then, Test (someone passes the download link on?, the e-book was returned after the link was made?, many people share one account?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
 | someone passes the download link on? | It works once and for five minutes, and the file carries the buyer's name | `aSignedLinkDownloadsOnce`, `tamperedOrExpiredLinksAreRefused` |
 | the e-book was returned after the link was made? | The link is refused | `aLinkDiesWithItsLicenceOrDevice` |
 | many people share one account? | Five devices, and two changes in 30 days | `devicesAreLimited`, `removingDevicesIsRateLimited` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -70,6 +95,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="700" alt="Table: Design choices and their price (One status per line, One lock per shelf, one at a time, Strict queue, Charge preorders on release day, One job for the whole release, Keep every price, Search a moment behind)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | One status per line | One status per order | The parts of an order go different ways | "Where is my order?" has several answers |
@@ -79,6 +109,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | One job for the whole release | A timer for each customer | The preorders are served in a fixed order | The book goes on sale only when the job is done |
 | Keep every price | Only the current one | "Lowest price since" becomes a lookup | A little more data |
 | Search a moment behind | Search always exact | Changing a price never waits for the index | A new price shows up a second later |
+
+</details>
 
 **What it costs to run.** A checkout costs as much as the number of its lines. Serving a queue costs as much as the copies that arrived. `check` compares everything with everything and is meant for tests and for the night.
 

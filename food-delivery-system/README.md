@@ -64,6 +64,11 @@ Assumptions to agree on first:
 
 Menus change, and the delivery fee rises when many orders wait. If `placeOrder` calculated the price again, the customer could pay something they never saw. So `checkout` puts every part of the price into a `Quote`, and the order costs exactly that:
 
+<img src="images/tables/README/the-price-is-fixed-at-checkout.webp" width="700" alt="Table: The price is fixed at checkout (Food, Tax, Delivery, Tip, Total)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: The price is fixed at checkout -->
 | Part | Example | Rule |
 |---|---|---|
 | Food | 21.50 | minus the coupon, if there is one |
@@ -71,6 +76,8 @@ Menus change, and the delivery fee rises when many orders wait. If `placeOrder` 
 | Delivery | 3.00 | 2.00 for the first 2 km, 0.50 per started km after that, more when partners are short |
 | Tip | 2.00 | |
 | **Total** | **27.58** | |
+
+</details>
 
 An order for less than 10.00 also pays a small fee, because the ride costs the same. A quote can be used once and is valid for five minutes.
 
@@ -80,11 +87,18 @@ Amounts are whole cents in a `long`. A `double` can't store 0.10 exactly, and th
 
 At placement nobody knows what the order will cost in the end. So the card is only *authorised*: the bank sets the amount aside. How the order ends decides what is taken:
 
+<img src="images/tables/README/hold-the-money-first-take-it-at-the-end.webp" width="700" alt="Table: Hold the money first, take it at the end (DELIVERED, CANCELLED, REJECTED)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Hold the money first, take it at the end -->
 | The order ends as | Taken from the card |
 |---|---|
 | `DELIVERED` | the full price |
 | `CANCELLED` | nothing, half of the food or all of it, depending on how far the kitchen was |
 | `REJECTED` | nothing |
+
+</details>
 
 The status comes first and the money follows. Food that was handed over stays handed over, even if the card provider is down. In the same locked step that ends the order, the service notes what is owed in `unsettled`, and then `settle` sends it. If no answer comes, `processTimeouts` sends the same request again until one does.
 

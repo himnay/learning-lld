@@ -63,11 +63,18 @@ Assumptions to agree on first:
 
 Suppose bookings named a room. A guest wants three nights, and each night some Double is free, but never the same one. The booking would be refused although there is space. So guests book a type, and `RoomInventory` keeps one number per night. With three Doubles:
 
+<img src="images/tables/README/sell-types-not-rooms.webp" width="700" alt="Table: Sell types, not rooms (5th, 6th, 7th)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Sell types, not rooms -->
 | Night | Sold | A stay from the 5th to the 8th? |
 |---|---|---|
 | 5th | 1 | room |
 | 6th | 3 | full, so nothing is taken on any night |
 | 7th | 2 | room |
+
+</details>
 
 `tryReserve` checks all the nights and only then adds one to each, under the lock of that type.
 

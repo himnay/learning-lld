@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Borrowing and returning**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (a member wants a second copy of the same book?, the membership ends next week?, a member has an overdue book or unpaid fines?, a book comes back one day late?, a member renews early?, someone else …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | a member wants a second copy of the same book? | Refused | `aMemberCannotBorrowTwoCopiesOfTheSameTitle` |
@@ -27,7 +32,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a member renews early? | The new date counts from the old one, so no day is lost | `renewalExtendsFromTheDueDateUpToTheTierLimit` |
 | someone else is waiting for the book? | No renewal | `renewalIsRefusedWhileSomeoneIsWaitingOrTheLoanIsOverdue` |
 
+</details>
+
 **Reservations**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (a copy is on the shelf?, another member wants the copy on the hold shelf?, nobody collects it?, the member cancels the hold?, the library buys another copy?, the first in the queue is …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -39,13 +50,21 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the first in the queue is suspended? | They are skipped and lose their place | `suspendedMembersAreSkippedInTheQueue` |
 | the member takes another copy from the shelf instead of the held one? | Fine. The held one becomes free | `holderMayTakeAnotherCopyAndTheHeldOneIsReleased` |
 
+</details>
+
 **Lost books**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="700" alt="Table: What if..., Then, Test (a member loses a book?, it turns up again?, the copy disappears from the hold shelf?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
 | a member loses a book? | They pay for it, plus the fine so far | `lostBookCostsReplacementPlusFineAndIsRefundedIfFound` |
 | it turns up again? | The price of the book is given back, the fine is not | same |
 | the copy disappears from the hold shelf? | The member goes back to the front of the queue | `copyLostFromTheHoldShelfKeepsTheMemberFirstInLine` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -57,6 +76,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (One lock per title, A counter on the member, Reserve the title, Hold the copy for one member, A daily job for expired holds, Membership as an enum with numbers, A sorted map for …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | One lock per title | One per copy, or one for all | Return and hand over is one step, and titles don't disturb each other | Everybody at one very popular title takes turns |
@@ -66,6 +90,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | A daily job for expired holds | A timer for each hold | Simple, and a second run finds nothing to do | A hold can last some hours longer |
 | Membership as an enum with numbers | A class per kind of member | They differ only in numbers | A new kind needs a new release |
 | A sorted map for search | A search engine | Finds the start of a word at once, and needs no server | No ranking and no typing mistakes |
+
+</details>
 
 **What it costs to run.** Borrowing and returning take the same time however many books there are, except that a member's hold is found by looking at all holds. Searching costs little more than the number of matches.
 

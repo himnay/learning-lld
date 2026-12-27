@@ -69,12 +69,19 @@ The card comes out before the cash. People leave when they have what they came f
 
 When the bank approves a withdrawal, the final amount isn't known yet. The notes may jam, or the customer may walk away. So the bank only holds the money: the *available* balance drops, the account itself doesn't. What happens next decides the rest:
 
+<img src="images/tables/README/hold-first-charge-later.webp" width="700" alt="Table: Hold first, charge later (The customer took the cash, The notes jammed halfway, No cash came out, or it was left in the tray, The bank's answer never arrived)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Hold first, charge later -->
 | What happened | Message to the bank | Effect |
 |---|---|---|
 | The customer took the cash | `completeWithdrawal` with the amount paid out | Charge that amount, release the rest |
 | The notes jammed halfway | the same, with the smaller amount | Charge only what came out |
 | No cash came out, or it was left in the tray | `reverse` | Release the hold |
 | The bank's answer never arrived | `reverse` | Release the hold, if there is one |
+
+</details>
 
 In the last case the machine can't know whether the bank placed the hold. Reversing is right either way, and the customer keeps the money.
 

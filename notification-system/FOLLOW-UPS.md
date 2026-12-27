@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Taking a request**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (the caller repeats the request after a timeout?, a user is on the list twice?, one of many users doesn't exist or has no email?, a variable is missing in the template?, there is no text in the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | the caller repeats the request after a timeout? | They get the same notification. The same key with other content is refused | `retriedRequestIsSentOnlyOnce`, `concurrentRetriesOfOneRequestCreateOneNotification` |
@@ -26,7 +31,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a variable is missing in the template? | The request is refused, and the key can be used again | `badTemplatesAreRejectedUpFrontAndTheKeyStaysUsable` |
 | there is no text in the user's language? | Canadian French falls back to French, then to English | `templatesFallBackByLocaleEscapeEmailAndRequireEveryVariable` |
 
+</details>
+
 **The user's wishes**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (a user switches off SMS?, they unsubscribe after a campaign was planned?, they sign out of a phone, or an address bounces, while a message waits?, it is night where the user lives?, …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -37,7 +48,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | they have reached the limit? | Normal messages wait, low ones are dropped, critical ones go out | `rateLimitDefersNormalMessagesSuppressesLowOnesAndNeverDelaysCritical` |
 | a message needs three tries? | It counts once against the limit | `retriesCountOnceAgainstTheUsersLimit` |
 
+</details>
+
 **When something fails**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="860" alt="Table: What if..., Then, Test (a provider fails for a moment?, the provider needs 30 seconds to fail?, the main provider is down?, all of them are cut off?, the last try fails?, a push token is no longer valid?, a …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -50,6 +67,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a worker dies after the provider accepted? | Another one repeats it, and the provider recognises the id | `workerCrashAfterTheProviderAcceptedIsRecoveredWithoutASecondMessage` |
 | a slow worker reports after its claim was taken back? | Its result is ignored | `fencingTokenIgnoresAStaleWorkersLateResult` |
 
+</details>
+
 **What the model leaves out:**
 
 - Everything is in memory, and old notifications are never deleted.
@@ -60,6 +79,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Queue first, send later, Rather twice than never, One delivery per address, Fill in the texts at the start, Weights for the priorities, Drop low messages over the limit, Random …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Queue first, send later | Send while the caller waits | A slow provider doesn't slow down the shop | The caller learns the result later |
@@ -69,6 +93,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Weights for the priorities | Strict order | Low priority still moves | A critical message may wait for a few others |
 | Drop low messages over the limit | Let them wait | Nobody wants yesterday's advertisement | Some are never sent |
 | Random part in the pauses | Fixed pauses | Thousands of messages don't all come back in the same second | A retry can come very early |
+
+</details>
 
 **What it costs to run.** Adding to the queue and taking from it get slower only very slowly, with the logarithm of its length. The search for stuck deliveries looks at all of them; a database would use an index on the status.
 

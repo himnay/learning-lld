@@ -19,6 +19,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="1-edge-cases"></a>
 ## 1. <a name="h-01-edge-cases"><img src="images/icons/heading/FOLLOW-UPS/01-edge-cases.svg" height="36" align="middle" alt="Edge cases"></a>
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="671" alt="Table: Edge cases (Privacy, an account goes private?, ...and somebody still has a notification about a post?, someone answers publicly to a followers-only post?, a stranger tries to edit or delete a hidden post?, a …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | **Privacy** | | |
@@ -39,6 +44,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a post in the middle of a conversation is deleted? | A placeholder stays if there are visible replies below | `threadsKeepTheirShape` |
 | somebody posts too fast? | 10 at once, then one every 30 seconds | `postsAreRateLimited` |
 | the clock of a server goes back? | Up to 5 seconds, ids continue from the last one. Beyond that, no ids until the clock has caught up | `aSmallClockStepBackIsRiddenOut`, `aLargeClockStepBackIsRefused` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -96,6 +103,11 @@ The inbox keeps the newest 200.
 <a id="5-design-choices-and-their-price"></a>
 ## 5. <a name="h-05-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/05-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Push and pull, Check at reading, Ids in timelines, Deleted posts stay as an empty mark, Id with the time inside, Two limits for celebrities, Locks on both accounts, in fixed order)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Push and pull | only one of them | Cheap for normal posts and for celebrities | Two paths to understand and to test |
@@ -105,6 +117,8 @@ The inbox keeps the newest 200.
 | Id with the time inside | a random UUID | Sorting and paging come for free | Servers need their own number and a good clock. The id shows when a post was written |
 | Two limits for celebrities | one | An account near the limit doesn't change with each follower | One more number to choose |
 | Locks on both accounts, in fixed order | one lock for the graph | Other people's follows go on | Each change needs the same careful order |
+
+</details>
 
 <a id="6-questions-and-answers"></a>
 ## 6. <a name="h-06-questions-and-answers"><img src="images/icons/heading/FOLLOW-UPS/06-questions-and-answers.svg" height="36" align="middle" alt="Questions and answers"></a>

@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Uploads and storage**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (a chunk appears twice in one file?, two people upload the same file?, the client sends a chunk it didn't declare, or with the wrong size?, the connection drops halfway?, the upload is never …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | a chunk appears twice in one file? | Sent once, stored once. The file still counts with its full size | `uploadingSendsOnlyTheChunksTheDriveLacks` |
@@ -28,7 +33,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the folder goes to the trash during the upload? | The commit is refused until the folder is restored; the session waits | `anUploadIntoATrashedFolderWaitsForItsRestore` |
 | the editor isn't the owner? | The owner pays for the new version | `savingAnEditSendsOnlyTheChangedChunks` |
 
+</details>
+
 **Versions and names**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="700" alt="Table: What if..., Then, Test (both people made the same change?, the edit started from a version that has been dropped since?, someone restores an old version?, the name is taken?, &quot;é&quot; is typed as one character, or …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -38,7 +49,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the name is taken? | An upload gets a number, "report (1).txt". Creating, renaming and moving are refused, because there a person can choose | `aTakenNameGetsANumber` |
 | "é" is typed as one character, or as "e" plus an accent? | The same name: names are stored in Unicode NFC | `aTakenNameGetsANumber` |
 
+</details>
+
 **Sharing**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="860" alt="Table: What if..., Then, Test (a file is moved out of a shared folder?, someone is removed from a file but still has the folder?, a link is removed?, someone gives away a huge file?, the person is removed before …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -49,7 +66,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the person is removed before accepting? | The offer goes with their grant | `removingAccessWithdrawsAnOwnershipOffer` |
 | a file ends up in a folder its owner can't open? | They still own it, pay for it, and find it in `storageOf` | `theStorageViewListsEverythingYouPayFor` |
 
+</details>
+
 **Trash and sync**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="860" alt="Table: What if..., Then, Test (my folder in the trash contains your file?, the folder in the trash contains a file you may only read?, an item is restored but its folder is gone?, a download is running when the file …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -58,6 +81,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | an item is restored but its folder is gone? | It goes to "My Drive", with a number if the name is taken | `aRestoredItemFindsAHome` |
 | a download is running when the file is deleted for good? | It finishes: chunks stay for another day | `theTrashEmptiesItselfAfterThirtyDays` |
 | a device has been offline for a week? | It reads the changes page by page from its last position | `devicesCatchUpFromTheirOwnCursor` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -69,6 +94,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="816" alt="Table: Design choices and their price (Chunks named by their hash, Cuts chosen by the content, Chunks of at most 4 MB, Skip only chunks the person sent before, Everyone pays full size, Reserve at the start, A …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Chunks named by their hash | Whole files | Resume, small edits, and a check on every read | One hash of metadata per chunk |
@@ -83,6 +113,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | "Item not found" without access | "Access denied" | Nobody learns that an id exists | Access problems are harder to diagnose |
 | Joining by link adds a grant | Access ends with the link, as in Google Drive | You see everybody who has access | Removing the link doesn't remove those people |
 | Count references, and wait a day | Search for unused chunks now and then | Space comes back steadily | Counts can drift, so something must recount them |
+
+</details>
 
 **What it costs to run.** Starting and committing an upload take time in proportion to the number of chunks. A role check walks up the folders, so it depends on the depth only. `trashOf`, `storageOf` and `sharedWithMe` look at every node; a real system keeps an index per person.
 

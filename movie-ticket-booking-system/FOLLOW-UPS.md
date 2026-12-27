@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Holding seats**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (100 users want the same seat?, one of three seats is gone?, the user closes the browser?, a seat doesn't exist, is chosen twice, or there are too many?, the show has started?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | 100 users want the same seat? | One gets it, and only one pays | `onlyOneOfManyConcurrentUsersGetsTheSameSeat` |
@@ -26,7 +31,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a seat doesn't exist, is chosen twice, or there are too many? | Refused | `rejectsInvalidRequests` |
 | the show has started? | Refused | `rejectsInvalidRequests` |
 
+</details>
+
 **Paying**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (the card is declined?, the user clicks &quot;Pay&quot; again after it worked?, the provider doesn't answer, and the user tries again?, the provider doesn't answer, and the user gives up?, the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -36,12 +47,20 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the provider doesn't answer, and the user gives up? | The money goes back, if it was taken | `moneyTakenWithoutAnAnswerIsGivenBackWhenTheHoldRunsOut`, `moneyTakenWithoutAnAnswerIsGivenBackWhenTheUserCancels` |
 | the hold runs out during the payment, and someone else buys the seat? | The booking is cancelled and the money goes back | `seatsLostDuringSlowPaymentAreRefunded` |
 
+</details>
+
 **Cancelling**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="700" alt="Table: What if..., Then, Test (the user cancels 3 hours before the show?, the provider is down at that moment?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
 | the user cancels 3 hours before the show? | Half of the money. The seats are free again | `cancellationRefundDependsOnLeadTime` |
 | the provider is down at that moment? | The seats are free at once, the refund follows, and only once | `cancellingFreesTheSeatsAndTheRefundFollows`, `aRefundForLostSeatsIsSentLaterIfTheProviderIsDown` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -54,6 +73,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="700" alt="Table: Design choices and their price (Lock single seats, Hold while the user pays, A hold carries its end time, The show checks again when it sells, Fix the price when the seats are held, Refund, even if it is …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Lock single seats | Lock the whole show | Users who choose different seats don't wait for each other | Several seats need an order and a way back |
@@ -62,6 +86,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | The show checks again when it sells | Trust the hold | The hold can run out during the payment | Now and then someone gets a refund instead of a ticket |
 | Fix the price when the seats are held | Calculate it at the payment | The user pays what they saw | A little income is lost when demand rises |
 | Refund, even if it is unclear whether we charged | Ask the provider first | One call, and it is safe to repeat | The provider must know which key was charged |
+
+</details>
 
 **What it costs to run.** Holding and selling cost as much as the number of seats in the booking. Drawing the seat plan looks at every seat in the room, a few hundred at most. The cleaning job looks at all bookings; a database would use an index on the end time.
 

@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Fares and search**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (someone buys the most expensive class?, a cheap class has seats, but the flight leaves in 13 days?, the price rose after the search?, the second flight leaves 30 minutes after the first lands?, a …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | someone buys the most expensive class? | It takes a seat from the limits of its own class and those above. When few seats are left, the cheap classes close too | `fareClassesAreNested` |
@@ -26,7 +31,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the second flight leaves 30 minutes after the first lands? | Not offered if the airport needs 50 minutes to change planes | `connectionsRespectTheirLimits`, `aTripMustConnect` |
 | a flight crosses the date line? | It may land "before" it left in local time. All rules compare instants, so nothing breaks | `timesAreInstantsAcrossTimeZones` |
 
+</details>
+
 **Payment and refunds**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (the provider charged, but its answer was lost?, the approval arrives after check-in has closed?, the provider doesn't answer a refund?, the airline cancels the flight during the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -38,7 +49,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the traveller cancels just after the airline did? | Everything back for the whole trip, whatever the fare | `cancellingACancelledFlightRefundsEverything` |
 | the trip has been flown? | It can't be cancelled | `aFlownTripCannotBeCancelled` |
 
+</details>
+
 **People and seats**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="700" alt="Table: What if..., Then, Test (a baby turns two during the trip?, the aircraft may carry two babies and a third wants to come?, a child, or an adult with a baby, picks an exit row?, a new aircraft turns someone's row …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -48,7 +65,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a new aircraft turns someone's row into an exit row? | The seat is taken back. Whoever has checked in gets a new one at once | `aNewExitRowGivesUpItsSeats` |
 | a family has no seats at check-in? | Side by side if possible, then in one row, then wherever there is room | `seatsGoSideBySideWhenTheyCan`, `checkInSeatsTheFamilyTogether` |
 
+</details>
+
 **Waitlist, gate and disruptions**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="860" alt="Table: What if..., Then, Test (two people wait for the same class?, someone waits for a trip of two flights and only one has room?, the class a traveller waits for stops selling?, a passenger misses the first …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -60,6 +83,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the first of two flights is cancelled? | The rest of the journey is planned again. The second flight may stay, with its seat and check-in, even if it is full | `rebookingKeepsAFullOnwardFlight` |
 | the outbound flight of a round trip is cancelled? | Only the way out is replaced | `aRoundTripKeepsItsReturn` |
 | a smaller aircraft has too few seats? | Nobody is taken off days early. The gate settles it, after those who don't turn up | `aSmallerAircraftTakesAwaySeats` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -74,6 +99,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (One lock per flight and one per booking, Hold for 20 minutes, Nested limits, One class for the whole party, No lock while the card is charged, Keep the seats if the provider is …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | One lock per flight and one per booking | One lock for everything, or versions with retry | Flights sell in parallel, and "all or none" is easy to see | Locks must always be taken in the same order |
@@ -86,6 +116,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Rebook the best customers first | The best plan for everyone together | Simple and easy to explain | A family may be refunded, and a single traveller behind them still fits |
 | Whole bookings at the gate | Single passengers | Families are never split | A big party can be refused together |
 | Seats are optional until check-in | Choosing when booking | Fewer seats to move when the aircraft changes | Whoever checks in late gets what is left |
+
+</details>
 
 **What it costs to run.** Booking looks at each class of each flight once. Search follows every flight that connects, which grows quickly with each stop, so it ends after two. Closing the gate goes through the bookings of one flight. The sweeper goes through all bookings; a database would use an index on `holdUntil`.
 
@@ -107,11 +139,18 @@ Because everybody takes locks in the same order: bookings by their locator, then
 
 Treat each passenger as a coin that shows "comes" nine times out of ten. The number who come then follows a binomial distribution. `OverbookingPolicy.binomial` raises the number of seats sold until the chance of too many passengers would pass the limit:
 
+<img src="images/tables/FOLLOW-UPS/how-do-you-choose-the-number-of-extra-seats.webp" width="700" alt="Table: How do you choose the number of extra seats? (16, 30, 180)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: How do you choose the number of extra seats? -->
 | Seats | Sells | Chance of too many | With one more |
 |---|---|---|---|
 | 16 | 16 | 0% | 16.7% |
 | 30 | 31 | 3.8% | 15.6% |
 | 180 | 193 | 4.5% | 7.3% |
+
+</details>
 
 A big plane can sell more, because the share of people who turn up varies less. Groups come or stay away together, which this model doesn't see.
 

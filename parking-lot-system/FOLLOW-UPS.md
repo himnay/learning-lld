@@ -16,6 +16,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="1-edge-cases"></a>
 ## 1. <a name="h-01-edge-cases"><img src="images/icons/heading/FOLLOW-UPS/01-edge-cases.svg" height="36" align="middle" alt="Edge cases"></a>
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="822" alt="Table: Edge cases (all small bays are taken?, only compact bays are free and a truck comes?, a car with the same plate is already inside?, the driver presses &quot;pay&quot; twice?, the card is declined?, the card provider …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | all small bays are taken? | A motorcycle gets the next larger one | `motorcycleTakesSmallestFittingSpotFirst` |
@@ -31,6 +36,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the driver turns around within 10 minutes? | Free, and the card provider isn't asked | `staysWithinGracePeriodAreFree` |
 | the clocks change at night? | Nothing happens. All times are `Instant`s, not local time | |
 
+</details>
+
 **What the model leaves out:**
 
 - With surge pricing, the price can change between `quote` and `checkout`, because other cars leave or a new hour starts. A real exit would hold the shown price for a few minutes.
@@ -40,6 +47,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (A sorted set of free bays per floor and size, Counters next to the sets, The system assigns a bay, A claimed bay is given back if the plate is already inside, Send the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | A sorted set of free bays per floor and size | one lock around `park` | Gates don't wait for each other | Harder to explain. For one small lot, use the lock |
@@ -48,6 +60,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | A claimed bay is given back if the plate is already inside | lock the plate first | No second lock | The bay is taken for a moment |
 | Send the unanswered charge again | cancel it and start over | The provider needs only one call, `pay` | While the provider is down, the driver can't pay in another way. An attendant has to open the barrier |
 | `BigDecimal` with two decimals | `double` | 0.1 + 0.2 is not 0.3 in a `double` | None |
+
+</details>
 
 `LeastOccupiedFloorStrategy` is the second allocation rule. It spreads cars over the floors, so the ground floor doesn't jam.
 

@@ -19,6 +19,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Codes that are sent**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (the user types &quot;12a456&quot; or five digits?, a sign-in code is used for a password reset?, malware changes the amount or the payee?, the texts arrive in the wrong order?, the user types a code that has …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | the user types "12a456" or five digits? | Refused, but not counted: a typo is not a guess | `malformedInputIsNotATry` |
@@ -30,7 +35,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the user starts again in a second tab? | The new challenge replaces the old one for that purpose | `newChallengeSupersedesTheOld` |
 | the app sends the same request twice after a timeout? | The same key returns the same challenge, without a second text | `idempotentRetries` |
 
+</details>
+
 **Attacks**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="700" alt="Table: What if..., Then, Test (someone writes the number in another way to get more texts?, an attacker's requests are refused by the network limit?, an attacker has millions of IPv6 addresses?, fraudsters pump texts …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -42,7 +53,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | someone guesses challenge ids? | An unknown id reads like an expired one and counts as a wrong try of that network | `networkFailureLimit` |
 | someone looks for customers with the reset page? | Unknown addresses get a decoy | `decoysForUnknownAddresses` |
 
+</details>
+
 **Delivery**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="700" alt="Table: What if..., Then, Test (the first gateway fails?, a gateway stays down?, every gateway for texts is down?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -50,7 +67,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a gateway stays down? | After three failures it is skipped. After 30 seconds one text tries it again | `circuitOpensAfterThreeFailures`, `halfOpenTrial` |
 | every gateway for texts is down? | Refused at once, before any limit is used, with a hint to use email | `noGatewayNoText` |
 
+</details>
+
 **Authenticator apps**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="700" alt="Table: What if..., Then, Test (the phone's clock is wrong?, someone reads the code over the user's shoulder?, an attacker with the password guesses codes?, a database admin copies their own secret into a victim's …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -60,11 +83,18 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a database admin copies their own secret into a victim's row? | It doesn't decrypt there | `sealedSecretsAreBoundToTheirAccount` |
 | the encryption key must be changed? | Add the new key, encrypt every secret again, then remove the old key | `rotationKeepsEveryFactorWorking` |
 
+</details>
+
 **What the model leaves out:** `verify` says that a code is right, not whose it is. The application must keep the challenge id in its own session, next to the account that is signing in. If it takes the id from the browser together with a user name, an attacker can prove their own phone and sign in as someone else.
 
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Six digits, Earlier codes keep working, Tries per challenge, Exact list of times per key, Locks on addresses end by themselves, The limits per network and the address lock are …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Six digits | eight | Easy to read and type. The limits keep the odds small | For large payments, eight digits are a hundred times harder to guess |
@@ -74,6 +104,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Locks on addresses end by themselves | a permanent lock | Phone numbers are public. A permanent lock would let anyone lock anyone out | Patient guessing goes on, at 50 chances in a million a day |
 | The limits per network and the address lock are checked before the try and counted after it | one lock for everything | Checks of different challenges don't wait for each other | Requests in the same instant can overshoot these two limits by a few. The five tries per challenge are exact |
 | SHA-1 inside the authenticator's HMAC | SHA-256 | Every app supports it, and SHA-1's known weakness (collisions) doesn't affect HMAC | None in practice. `HmacAlgorithm` also has SHA-256 and SHA-512 |
+
+</details>
 
 <a id="3-how-a-code-is-computed"></a>
 ## 3. <a name="h-03-how-a-code-is-computed"><img src="images/icons/heading/FOLLOW-UPS/03-how-a-code-is-computed.svg" height="36" align="middle" alt="How a code is computed"></a>

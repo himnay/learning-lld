@@ -8,6 +8,11 @@ No problem here has one correct design. Each module names the choices it made, w
 
 ## Problems
 
+<img src="images/tables/README/problems.webp" width="860" alt="Table: Problems (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Problems -->
 | # | Problem | What to learn from it |
 |---|---|---|
 | 1 | [Parking Lot](parking-lot-system/README.md) | Taking the nearest free bay in one atomic step; price lists by version |
@@ -28,6 +33,8 @@ No problem here has one correct design. Each module names the choices it made, w
 | 16 | [Online Bookstore](online-bookstore/README.md) | Works and editions; preorders and waiting queues; a search index |
 | 17 | [Social Media Platform](social-media-platform/README.md) | Building feeds by push and pull; checking privacy at reading |
 | 18 | [OTP Generation and Verification](otp-generation-and-verification-system/README.md) | Codes stored as keyed hashes; limits in layers; authenticator apps |
+
+</details>
 
 ---
 

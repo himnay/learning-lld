@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **At the machine**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="953" alt="Table: Edge cases (the notes can't make the amount?, the notes jam halfway?, the notes jam before the first one?, the customer forgets the cash?, the customer forgets the card?, the customer takes the cash just as it …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | the notes can't make the amount? | It is refused, with the nearest amounts that work | `amountsTheMachineCannotPayAreRefusedWithTheNearestAmountsItCan` |
@@ -29,7 +34,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | someone deposits a fake note? | It is handed back. The rest waits in escrow until the customer confirms the count | `depositedNotesAreCountedIntoEscrowBadOnesHandedBackAndCreditedOnlyAfterConfirming` |
 | there is no cash, no paper, or the deposit bin is full? | The menu shows only what works. Without paper there are just no receipts | `theMenuOffersOnlyWhatTheHardwareCanServeAndNoPaperOnlyMeansNoReceipts` |
 
+</details>
+
 **Between machine and bank**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="671" alt="Table: What if..., Then, Test (the bank's answer is lost?, the network is down after the cash was taken?, the bank is down during a deposit?, an id is used again for another request?, the card is blocked right after …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -41,11 +52,18 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the card is reported stolen while it is in the machine? | The next request answers "keep the card" | `aCardReportedStolenWhileItIsInTheMachineIsKeptAtTheNextRequest` |
 | a reversal of a PIN change arrives after a newer change? | The newer PIN stays | `aLateReversalOfAPinChangeDoesNotUndoANewerOne` |
 
+</details>
+
 **What the model leaves out:** until a queued reversal gets through, the screen's "your PIN is unchanged" or "no money was moved" may not be true yet. And a customer who takes only some of the notes from the tray is not detected.
 
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (One record per state, tick() drives all timeouts, Dynamic programming for the notes, Reverse when unsure, Set a refused report aside, Keep every transaction id, A reversed …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | One record per state | an enum and a `switch` | Each state shows only what it allows | More types; for three or four states a `switch` is shorter |
@@ -55,6 +73,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Set a refused report aside | keep trying, or drop it | The reports behind it still go out, and nothing is lost | People must look at the refused ones |
 | Keep every transaction id | forget them after a while | Exact | Storage grows. Real banks keep them for a fixed time |
 | A reversed transfer may overdraw the target account | refuse the reversal if the money is spent | The books stay right | The bank must collect the difference |
+
+</details>
 
 `MinCostStrategy` takes its cost as a parameter. `fewestNotes()` keeps the stack small. `evenWear()` makes notes from emptier cassettes more expensive, so that all cassettes run down together.
 

@@ -68,12 +68,19 @@ Going up, the car stops at a floor if it is in `upStops`, or if it is in `downSt
 
 Example: a car on its way from 0 to 9 gets a DOWN call from floor 5. It passes 5, stops at 9, and stops at 5 on the way back. An UP call from 5 would have been picked up on the way.
 
+<img src="images/tables/README/in-which-order-does-a-car-stop-look.webp" width="700" alt="Table: In which order does a car stop? LOOK (First come, first served, Nearest stop first, SCAN: always sweep to the top and bottom, LOOK: sweep only to the last stop)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: In which order does a car stop? LOOK -->
 | Rule | Why not |
 |---|---|
 | First come, first served | The car zig-zags through the building |
 | Nearest stop first | Someone far away can wait forever |
 | SCAN: always sweep to the top and bottom | Travels to empty floors |
 | **LOOK**: sweep only to the last stop | Used here: no wasted travel, and each stop is reached within about two sweeps |
+
+</details>
 
 ### Which car answers a hall call? The one that would arrive first
 

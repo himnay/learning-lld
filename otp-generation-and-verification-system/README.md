@@ -72,6 +72,11 @@ The caller has to say the purpose. If the service just took it from the challeng
 
 Each limit stops something the others miss:
 
+<img src="images/tables/README/each-limit-stops-something-the-others-miss.webp" width="700" alt="Table: Each limit stops something the others miss (Wrong tries per challenge, Codes per address, Wrong codes in a row per address, Requests per network, Texts per country code)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Each limit stops something the others miss -->
 | Limit | Default | What it stops |
 |---|---|---|
 | Wrong tries per challenge | 5, and a resend doesn't reset them | Guessing one code |
@@ -79,6 +84,8 @@ Each limit stops something the others miss:
 | Wrong codes in a row per address | 10, then a lock of 15 minutes that doubles up to 4 hours | Patient guessing |
 | Requests per network | 20 codes and 50 wrong tries an hour | One attacker trying many addresses |
 | Texts per country code | 1,000 an hour | *SMS pumping*: fraudsters who make the service text expensive numbers and get a share of the fee |
+
+</details>
 
 Together they cap the odds. Ten codes a day with five tries each is at most 50 chances in a million per address and day.
 

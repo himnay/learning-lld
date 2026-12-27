@@ -17,6 +17,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="1-edge-cases"></a>
 ## 1. <a name="h-01-edge-cases"><img src="images/icons/heading/FOLLOW-UPS/01-edge-cases.svg" height="36" align="middle" alt="Edge cases"></a>
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="671" alt="Table: Edge cases (In the cart, the quantity was set on an old screen?, a price changes while the product is in the cart?, a product is no longer sold?, fewer units are left than in the cart?, guest and account both …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | **In the cart** | | |
@@ -37,6 +42,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | one product of five is out of stock? | The other four are given back | `stockIsTakenAllOrNothing` |
 | a "first order only" code is used in two orders at once? | One order claims "first". A failed checkout gives that claim back | `customersClaimTheirFirstOrderOnce` |
 
+</details>
+
 **What the model leaves out:**
 
 - Cart ids are short here (`G1`, `C2`) so you can read them. A guest's cart is found by its id alone, so a real id must be long and random. For customers, the layer above must check that the cart is theirs.
@@ -49,19 +56,32 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **One unit, one offer.** The cart has 2 coffees for 8.00 and 2 teas for 4.00. The shop has "buy 2 groceries, get 1 free" and "10% off groceries".
 
+<img src="images/tables/FOLLOW-UPS/offers-and-codes-by-example.webp" width="700" alt="Table: Offers and codes by example (first &quot;buy 2, get 1&quot;, then 10%, first 10%, then &quot;buy 2, get 1&quot;)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Offers and codes by example -->
 | The shop's order | What happens | Saved |
 |---|---|---|
 | first "buy 2, get 1", then 10% | The units are sorted by price: 8, 8, 4, 4. The first three form a group, and its cheapest is free. The last tea gets 10% | 4.00 + 0.40 |
 | first 10%, then "buy 2, get 1" | 10% takes all four units, and nothing is left for the second offer | 2.40 |
 
+</details>
+
 So the order is a decision of the shop, not of the program. Item codes come after the automatic offers and get the units that are left.
 
 **The cheapest mix of codes.** SAVE10 is 10% off, FIVEOFF is 5.00 off, both on the order. FREESHIP removes the 5.00 for delivery, which is free from 50.00 anyway.
+
+<img src="images/tables/FOLLOW-UPS/cart-used-not-used-and-why.webp" width="700" alt="Table: Cart, Used, Not used, and why (3 books and a mug, 70.00, 3 mugs, 30.00)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | Cart | Used | Not used, and why |
 |---|---|---|
 | 3 books and a mug, 70.00 | SAVE10 (saves 7.00) | FIVEOFF: "Cannot be combined with SAVE10". FREESHIP: "Gives no extra saving on this cart" |
 | 3 mugs, 30.00 | FIVEOFF and FREESHIP | SAVE10: "Cannot be combined with FIVEOFF". It would save only 3.00 |
+
+</details>
 
 If two mixes cost the same, the one with fewer codes wins, so the shopper keeps a code for next time.
 
@@ -70,6 +90,11 @@ If two mixes cost the same, the one with fewer codes wins, so the shopper keeps 
 <a id="3-design-choices-and-their-price"></a>
 ## 3. <a name="h-03-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/03-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Version check, Take stock at checkout, Price again on each look, The shopper confirms version and total, Try all combinations of codes, Offers in the shop's order, Undo steps)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Version check | a lock per cart | Works across many servers, and nobody waits | Changes must be repeatable, or the shopper has to decide again |
@@ -79,6 +104,8 @@ If two mixes cost the same, the one with fewer codes wins, so the shopper keeps 
 | Try all combinations of codes | the biggest discount first | Always the cheapest | Doubles with each code, so the number of codes has a limit |
 | Offers in the shop's order | search the best offers for the shopper | Easy to predict and explain | Sometimes another order would be cheaper for the shopper |
 | Undo steps | one lock around the whole checkout | Other checkouts go on | For a moment a unit looks sold that is given back right after |
+
+</details>
 
 <a id="4-questions-and-answers"></a>
 ## 4. <a name="h-04-questions-and-answers"><img src="images/icons/heading/FOLLOW-UPS/04-questions-and-answers.svg" height="36" align="middle" alt="Questions and answers"></a>

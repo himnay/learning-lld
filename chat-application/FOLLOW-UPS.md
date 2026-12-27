@@ -19,6 +19,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Delivery**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (pushes arrive in the wrong order?, twenty retries of one send race each other?, a connection dies during a push?, the old connection closes after the new one opened?, someone logs in on a new …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | pushes arrive in the wrong order? | The client waits, fetches what is missing and applies each event once | `clientReordersLateEventsFillsGapsAndDropsDuplicates` |
@@ -28,7 +33,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | someone logs in on a new laptop? | It starts at the latest event and loads older messages with `history` when the user scrolls | `newDeviceStartsAtNowAndPagesBackThroughHistory` |
 | new messages arrive while someone scrolls back? | Pages are cut by `seq`, not by offset, so they don't shift | the same test |
 
+</details>
+
 **Messages**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (a message was edited and then deleted?, an admin deletes spam days later?, a client reports an old or impossible read position?, a message is empty, or full of emoji?, a blocked person …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -39,7 +50,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a blocked person writes? | They get a general error that doesn't mention the block | `blockingStopsDirectMessagesWithoutRevealingTheBlock` |
 | someone types without a pause? | One typing signal every 3 seconds, sent only to connected devices and never stored | `typingIndicatorsAreThrottledAndNeverStored` |
 
+</details>
+
 **Groups**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="860" alt="Table: What if..., Then, Test (a new member wants to read old messages?, a member is removed?, that member is added again?, the last admin leaves?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -48,11 +65,18 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | that member is added again? | They start at the new join. If the group hides history, the time in between stays hidden | `rejoiningMemberSkipsWhatHappenedWhileAway` |
 | the last admin leaves? | The member who joined first becomes admin | `whenTheLastAdminLeavesTheLongestStandingMemberIsPromoted` |
 
+</details>
+
 **What the model leaves out:** after a rejoin in a group that hides history, the server also hides what the member could read before they were removed, because a membership has only one visible range. Their old devices still have those messages.
 
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (One log per conversation, with cursors, Push after unlocking, Rewrite log entries on edit and delete, Refuse a blocked sender with a general error, Group receipts on demand, …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | One log per conversation, with cursors | an inbox per device with copies of each message | Each message is stored once, however many devices there are | `sync` looks at every conversation of the user |
@@ -61,6 +85,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Refuse a blocked sender with a general error | accept the message and never deliver it | Simple | A determined sender can guess the reason |
 | Group receipts on demand | send every receipt to every member | 200 members reading one message would cause 200 × 200 pushes | "Read by" takes one extra request |
 | Online means "has a connection" | regular heartbeats | Exact inside one process | A crashed gateway needs heartbeats with a time limit |
+
+</details>
 
 `send` and `delete` cost one log entry plus a push per device, but an edit or a delete also walks from the message to the end of the log to rewrite older versions. `sync` costs the number of the user's conversations plus the events returned, and an unread count the number of events since the last read.
 

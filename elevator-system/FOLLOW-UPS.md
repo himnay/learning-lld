@@ -16,6 +16,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="1-edge-cases"></a>
 ## 1. <a name="h-01-edge-cases"><img src="images/icons/heading/FOLLOW-UPS/01-edge-cases.svg" height="36" align="middle" alt="Edge cases"></a>
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="757" alt="Table: Edge cases (the call comes from the floor where a car stands idle?, a car stands there with open doors, but its passengers go the other way?, a passenger presses the floor the car is just passing?, the car is …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | the call comes from the floor where a car stands idle? | The doors open at once | `hallCallAtTheIdleCarsFloorOpensDoorsImmediately` |
@@ -29,6 +34,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a car doesn't reach the lobby in a fire? | It goes to its own floor nearest to the lobby | `fireRecallStopsAnExpressCarAtItsNearestFloor` |
 | nobody serves the requested floor? | The call is refused | `rejectsInvalidInput` |
 
+</details>
+
 **What the model leaves out:**
 
 - A car taken out of service stops where it is, with its doors closed. A real one opens them, or first creeps to the nearest floor.
@@ -39,6 +46,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="700" alt="Table: Design choices and their price (The car is fixed when the button is pressed, Time in ticks, An enum and a switch for the car's state, One lock per car, plus one for the controller, Cars are asked one after the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | The car is fixed when the button is pressed | choosing again until a car arrives | Simple, and the display can say which car is coming | A delayed car keeps the call. Checking open calls again now and then would fix it |
@@ -47,6 +59,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | One lock per car, plus one for the controller | one lock for the building | Cars move independently | Needs a fixed lock order |
 | Cars are asked one after the other | freezing all cars while choosing | No pause for the building | An estimate can be a moment old: a slower choice, never a wrong one |
 | Listeners are called after unlocking | calling them inside the lock | No deadlock when a listener calls back | The news arrives just after the change |
+
+</details>
 
 For `S` stops, `F` floors and `C` cars, adding a stop or making a move costs O(log S). An estimate costs O(F log S), and a dispatch O(C · F log S). That is nothing for a building; with hundreds of cars, a rough formula would be cheaper.
 

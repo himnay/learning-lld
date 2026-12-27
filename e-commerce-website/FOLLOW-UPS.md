@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Checkout and payment**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (the card is declined?, the provider placed the hold, but its answer was lost?, the provider never answers?, the stock is sold while the payment is unclear?, the server crashes after holding the …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | the card is declined? | The stock is free again at once. A retry with the same key gets the same answer | `aDeclinedCardReleasesTheStock` |
@@ -29,7 +34,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the hold on the stock has run out, but the cleanup hasn't run? | It still counts, because nobody else could have taken the units | `holdsExpireLazily` |
 | a price changed after the shopper looked? | Higher: refused, with the new prices. Lower: the lower price counts. Placed orders keep theirs | `pricesAreCheckedAgain` |
 
+</details>
+
 **Parcels, cancellations and returns**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (no warehouse has everything?, who pays shipping on a split order?, the customer cancels a part?, the packer can't find an item?, the hold on the card has run out when the parcel ships?, …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -41,7 +52,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the customer returns something that was never paid for? | No refund. It is taken off what they owe | `aReturnOfAnUnpaidParcelIsForgiven` |
 | a damaged item comes back and is scanned twice? | Refunded once, not put back on sale | `aDamagedReturnIsRefundedNotRestocked` |
 
+</details>
+
 **Flash sale**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="700" alt="Table: What if..., Then, Test (400 buyers want 50 units?, one customer taps ten times?, somebody claims a unit and doesn't buy?, the payment takes longer than five minutes?, the sale ends with claims open?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -51,13 +68,21 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the payment takes longer than five minutes? | The claim can't expire while it is being checked out | `aClaimInCheckoutCannotExpire` |
 | the sale ends with claims open? | Units nobody claimed go back on normal sale at once, the others when their claims expire | `theEndOfTheSaleReturnsUnits` |
 
+</details>
+
 **Events**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="700" alt="Table: What if..., Then, Test (the message bus is down?, the relay crashes after sending?, one event is refused?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
 | the message bus is down? | Events wait in the outbox and go out in order later | `aBusOutageDelaysButLosesNothing` |
 | the relay crashes after sending? | It sends again; every inbox drops the copy | `aRepublishedEventIsHandledOnce` |
 | one event is refused? | Only the later events of the same order wait | `theRelayKeepsEachAggregateInOrder` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -69,6 +94,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Hold stock at checkout, A cleanup job ends holds, One lock per product, A saga run by one service, Authorize now, charge at shipping, Fewest parcels, Outbox and inbox, Claims …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Hold stock at checkout | In the cart, or after payment | Nobody pays for something that is gone | Unpaid carts block stock for up to 15 minutes. For concert seats, holding in the cart is right |
@@ -81,6 +111,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | Claims before checkout | Everyone goes to checkout | Only winners reach the slow part | Two steps, and claims that must expire |
 | A counter in eight slots | One `AtomicInteger` | Fewer threads change the same number | The total isn't exact while people are buying |
 | Free shipping stays free after a cancellation | Working it out again | No surprise fee | A shopper can use it to avoid the fee |
+
+</details>
 
 **What it costs to run.** A checkout is one reservation and one call to the provider. Finding the fewest warehouses takes 2^W steps for W warehouses, which is why it stops at 12. A claim takes constant time. The cleanup jobs walk over all reservations and claims; a database would use an index on the expiry time.
 

@@ -17,6 +17,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="1-edge-cases"></a>
 ## 1. <a name="h-01-edge-cases"><img src="images/icons/heading/FOLLOW-UPS/01-edge-cases.svg" height="36" align="middle" alt="Edge cases"></a>
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="671" alt="Table: Edge cases (Matching, the nearest driver stands across a cell border?, nobody is free within 3 km?, nobody comes free in 3 minutes?, a driver has declined once?, a driver's phone was silent for 30 seconds?, …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | **Matching** | | |
@@ -40,6 +45,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the card declines the extra for a longer trip? | The rider owes it and can't book until it's paid | `aDeclinedExtraChargeBecomesABalanceToSettle` |
 | the driver taps "complete" twice? | The same receipt, one charge | `driverRetriesAreIdempotent` |
 
+</details>
+
 **What the model leaves out:**
 
 - The PIN has four digits, and nothing counts wrong tries. A real app would block the trip after a few.
@@ -59,6 +66,11 @@ price = max(minimum, (base + km x rate + minutes x rate) x surge) + booking fee
 
 At factor 1.0, the prices for the same Economy quote of 6 km for 11.40 are:
 
+<img src="images/tables/FOLLOW-UPS/at-factor-1-0-the-prices-for-the-same-economy-quot.webp" width="700" alt="Table: Prices for the same 6 km Economy quote of 11.40 at factor 1.0 (ends where quoted, the driver waited 5.5 minutes at the pickup, ends 2 km further, after 8.5 minutes, ends after 3 km and 3 minutes)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Prices for the same 6 km Economy quote of 11.40 at factor 1.0 -->
 | The trip | Price | On the card |
 |---|---|---|
 | ends where quoted | 11.40 | 11.40 from the hold |
@@ -66,11 +78,18 @@ At factor 1.0, the prices for the same Economy quote of 6 km for 11.40 are:
 | ends 2 km further, after 8.5 minutes | 12.70 | 11.40 from the hold, 1.30 charged |
 | ends after 3 km and 3 minutes | 6.60 | 6.60 from the hold, the rest released |
 
+</details>
+
 The first 2 minutes of waiting are free, then each full minute costs 0.20. The factor in the quote is kept, even if the trip is priced again.
 
 <a id="3-design-choices-and-their-price"></a>
 ## 3. <a name="h-03-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/03-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Geohash in a sorted map, One offer at a time, Compare-and-set for drivers, A lock per ride, Price fixed in the quote, Hold at the request, Send unanswered payments again, A …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Geohash in a sorted map | a quadtree, or H3 hexagons | A plain text that any database index can search | Cells are rectangles of very different sizes: searching 6 km looks at nine cells of 30 x 20 km. H3 fits circles better |
@@ -81,6 +100,8 @@ The first 2 minutes of waiting are free, then each full minute costs 0.20. The f
 | Hold at the request | charge at the end | No trip starts without money for it | Part of the rider's credit is blocked during the ride |
 | Send unanswered payments again | refuse to end the ride | The driver can go on working | The receipt says "paid" before the money has arrived |
 | A timer that looks at everything each second | one timer per offer | Simple, and running it twice does no harm | At scale, a queue sorted by due time |
+
+</details>
 
 <a id="4-questions-and-answers"></a>
 ## 4. <a name="h-04-questions-and-answers"><img src="images/icons/heading/FOLLOW-UPS/04-questions-and-answers.svg" height="36" align="middle" alt="Questions and answers"></a>

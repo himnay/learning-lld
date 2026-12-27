@@ -17,6 +17,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="1-edge-cases"></a>
 ## 1. <a name="h-01-edge-cases"><img src="images/icons/heading/FOLLOW-UPS/01-edge-cases.svg" height="36" align="middle" alt="Edge cases"></a>
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="671" alt="Table: Edge cases (Splitting, 100.00 is split three ways?, the app sends the people in another order?, percentages have decimals, or add up to 90?, exact amounts don't add up to the total?, the payer didn't take …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | **Splitting** | | |
@@ -36,6 +41,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | only a part of the plan is paid? | Each payment counts by itself, in any size | `randomPlansCanBePaid` |
 | A owes B, B owes C and C owes A the same amount? | Once nobody in the group has a net balance, everyone is settled | `debtsInACircleCancelOut` |
 | a member with an open debt wants to leave? | Refused until it is settled | `memberWithAnOpenBalanceCannotLeave` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -66,6 +73,11 @@ This takes `2^k x k` steps for `k` people with a balance. Above the limit of 16,
 <a id="3-design-choices-and-their-price"></a>
 ## 3. <a name="h-03-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/03-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="700" alt="Table: Design choices and their price (long cents, Extra cents to the largest remainder, Reversal entries, Balances stored, Debts between pairs, One lock per group, Overpaying refused)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | `long` cents | `BigDecimal` | Exact and simple to compare. An overflow throws an error | Currencies without cents, such as the yen, need more |
@@ -75,6 +87,8 @@ This takes `2^k x k` steps for `k` people with a balance. Above the limit of 16,
 | Debts between pairs | only the net balances | People ask "what do I owe Bilal?" | A payment from the plan has to move debts |
 | One lock per group | a lock per pair | An expense changes many pairs | A busy group waits, for microseconds |
 | Overpaying refused | a debt the other way | Catches typing errors | No paying in advance |
+
+</details>
 
 <a id="4-questions-and-answers"></a>
 ## 4. <a name="h-04-questions-and-answers"><img src="images/icons/heading/FOLLOW-UPS/04-questions-and-answers.svg" height="36" align="middle" alt="Questions and answers"></a>

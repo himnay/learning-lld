@@ -18,6 +18,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 
 **Booking and paying**
 
+<img src="images/tables/FOLLOW-UPS/edge-cases.webp" width="860" alt="Table: Edge cases (the guest never pays?, prices rise during those ten minutes?, the card is declined?, the provider charged, but its answer was lost?, someone holds a room for tonight and pays after the night …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Edge cases -->
 | What if... | Then | Test |
 |---|---|---|
 | the guest never pays? | The hold expires after ten minutes, and the room is on sale again | `holdsExpireAndReleaseTheirRoom` |
@@ -28,7 +33,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a group needs three rooms and only two are left? | Nothing is held | `groupsAreHeldAllOrNothing` |
 | a sold-out request is sent again later with the same key? | A refusal isn't remembered, so it can succeed | `refusedHoldsCanBeRetried` |
 
+</details>
+
 **Changing and cancelling**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test.webp" width="860" alt="Table: What if..., Then, Test (the guest cancels exactly 48 hours before arrival?, the provider doesn't answer during a cancellation?, the provider still hasn't confirmed a payment at night?, the mail server is down …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -40,7 +51,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | the guest's own booking makes the new dates look busy? | It isn't counted, so it doesn't raise its own price | `aDateChangeIsNotChargedForItsOwnDemand` |
 | the answer to the new card hold is lost? | One hold is left on the card, not two | `anUnansweredDateChangeLeavesOneCardHold` |
 
+</details>
+
 **At the front desk**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-2.webp" width="860" alt="Table: What if..., Then, Test (no room is clean yet?, no Double is free, but a Suite is?, the hotel sold too many rooms and everybody comes?, a guest waits all day and no room is freed?, a guest wants to stay …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -52,7 +69,13 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a guest leaves early? | Flexible pays the nights used, at least one. Non-refundable pays for all | `earlyDepartures` |
 | the check-out payment gets no answer and the guest then drinks a coffee? | They pay the new total, and the first attempt is undone | `checkOutWorksAfterAnUnansweredPayment` |
 
+</details>
+
 **At night**
+
+<img src="images/tables/FOLLOW-UPS/what-if-then-test-3.webp" width="700" alt="Table: What if..., Then, Test (a guest doesn't come?, a guest should have left but is still there?, someone arrives at 1:30?, a repair takes longer than planned?)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | What if... | Then | Test |
 |---|---|---|
@@ -60,6 +83,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | a guest should have left but is still there? | The night is charged and counted as sold | `theNightAuditClosesTheDay` |
 | someone arrives at 1:30? | They check in for the night that has begun | `theBusinessDateNotTheClockDecidesTheNight` |
 | a repair takes longer than planned? | The audit adds a day | `outOfOrderRooms` |
+
+</details>
 
 **What the model leaves out:**
 
@@ -72,6 +97,11 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 <a id="2-design-choices-and-their-price"></a>
 ## 2. <a name="h-02-design-choices-and-their-price"><img src="images/icons/heading/FOLLOW-UPS/02-design-choices-and-their-price.svg" height="36" align="middle" alt="Design choices and their price"></a>
 
+<img src="images/tables/FOLLOW-UPS/design-choices-and-their-price.webp" width="860" alt="Table: Design choices and their price (Count per type and night, One lock per type, Hold, then pay, Undo an unanswered payment, Give group rooms back if one type is full, Overbooking as a fixed percentage, Accessible …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design choices and their price -->
 | Choice | Instead of | Why | The price |
 |---|---|---|---|
 | Count per type and night | A calendar per room | A stay fits whenever every night has space | Can't promise room 305 |
@@ -84,6 +114,8 @@ What an interviewer tends to ask after the explanation in [README.md](README.md)
 | The last to arrive must move | The cheapest or shortest booking | Nobody has to leave a room | Not the best choice for income |
 | The most urgent room is found when a cleaner asks | A sorted queue | The order changes all day as guests arrive | Looks at all bookings each time |
 | Payments under the booking's lock | Outside it, with another state | Simple, and exactly one payment per step | A slow provider blocks this one booking |
+
+</details>
 
 **What it costs to run.** Holding a stay looks at each of its nights once. Search does that for every type and rate. The night audit goes through all bookings; a database would read only those of today.
 
